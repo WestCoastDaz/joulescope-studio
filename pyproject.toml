@@ -1,0 +1,20 @@
+[project]
+name = "joulescope-studio"
+version = "0.1.0"
+description = "Desktop UI for the Joulescope JS220 energy analyzer"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "numpy>=2.0",
+    "uvicorn[standard]>=0.32",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.27",
+    "pytest>=8",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

@@ -1,0 +1,54 @@
+/* Global theme tokens, taken from docs/capture-view-mockup.html.
+   Channel colours come from the backend's channel table, not from here. */
+:root {
+  --bg: #17191c;
+  --strip: #1b1e21;
+  --panel: #1f2226;
+  --panel-2: #262a2f;
+  --card: #23272b;
+  --border: #2c3036;
+  --border-2: #343940;
+  --row-border: #24282c;
+  --text: #e7e9ec;
+  --muted: #9aa1aa;
+  --dim: #8a919a;
+  --marker: #3b82f6;
+  --marker-hi: #7fb3ff;
+  --go: #2f7d4f;
+  --stop: #dc4c4c;
+  --ok: #4ade80;
+  --bad: #f87171;
+  --radius: 8px;
+  --label-w: 184px;
+  --sans: 'Inter Variable', Inter, system-ui, sans-serif;
+  --mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
+  color-scheme: dark;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 13px;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+select,
+input {
+  font: inherit;
+}
+
+.mono {
+  font-family: var(--mono);
+}

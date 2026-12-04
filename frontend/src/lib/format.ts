@@ -1,0 +1,51 @@
+// Number formatting shared by the labels, panels and ruler. Inputs are SI base units.
+
+/** Placeholder for a value that is not available yet. */
+export const DASH = '—';
+
+export function fmtCurrent(a: number): string {
+  return Math.abs(a) >= 1e-3 ? (a * 1e3).toFixed(3) + ' mA' : (a * 1e6).toFixed(2) + ' µA';
+}
+
+export function fmtVoltage(v: number): string {
+  return v.toFixed(4) + ' V';
+}
+
+export function fmtPower(w: number): string {
+  return Math.abs(w) >= 1e-3 ? (w * 1e3).toFixed(2) + ' mW' : (w * 1e6).toFixed(1) + ' µW';
+}
+
+export function fmtTime(s: number): string {
+  if (s >= 1) return s.toFixed(3) + ' s';
+  if (s >= 1e-3) return (s * 1e3).toFixed(2) + ' ms';
+  return (s * 1e6).toFixed(1) + ' µs';
+}
+
+export function fmtBytes(n: number): string {
+  if (n >= 1e9) return (n / 1e9).toFixed(1) + ' GB';
+  return (n / 1e6).toFixed(0) + ' MB';
+}
+
+export function fmtSampleRate(hz: number): string {
+  if (hz >= 1e6) return hz / 1e6 + ' MS/s';
+  if (hz >= 1e3) return hz / 1e3 + ' kS/s';
+  return hz + ' S/s';
+}
+
+export interface Tick {
+  t: number;
+  label: string;
+}
+
+/** Ruler ticks on a 1-2-5 grid, aiming for about ten across the view. */
+export function rulerTicks(t0: number, t1: number): Tick[] {
+  const raw = (t1 - t0) / 10;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? 10 * mag;
+  const dec = Math.max(0, -Math.floor(Math.log10(step)));
+  const ticks: Tick[] = [];
+  for (let k = Math.ceil(t0 / step); k * step < t1; k++) {
+    ticks.push({ t: k * step, label: (k * step).toFixed(dec) + ' s' });
+  }
+  return ticks;
+}

@@ -1,0 +1,107 @@
+// Wire types for the backend WebSocket. The spec is docs/protocol.md.
+
+export const PROTOCOL_VERSION = 1;
+
+export interface DeviceInfo {
+  model: string;
+  serial: string;
+  sample_rate: number;
+  sim: boolean;
+}
+
+export interface ChannelInfo {
+  id: number;
+  key: string;
+  name: string;
+  kind: 'analog' | 'digital';
+  unit: string;
+  color: string;
+}
+
+export interface DeviceState {
+  wave: boolean;
+  meter: boolean;
+  power: boolean;
+  fuse: { tripped: boolean; threshold_a: number; duration_s: number };
+  range: string;
+  captured_s: number;
+  buffer: { used: number; cap: number };
+}
+
+export interface HelloMessage {
+  type: 'hello';
+  protocol: number;
+  device: DeviceInfo;
+  channels: ChannelInfo[];
+  state: DeviceState;
+}
+
+export interface StateMessage {
+  type: 'state';
+  state: DeviceState;
+}
+
+export interface ErrorMessage {
+  type: 'error';
+  req: number | null;
+  code: string;
+  message: string;
+}
+
+export type ServerMessage = HelloMessage | StateMessage | ErrorMessage;
+
+export interface ChannelData {
+  kind: 'analog' | 'digital';
+  min: Float32Array;
+  max: Float32Array;
+  mean?: Float32Array; // analog only
+}
+
+/** Envelopes for [t0, t1). Bin k spans dt = (t1 - t0) / nBins starting at t0 + k*dt;
+ *  when `raw` is set it is the single sample at that instant. Empty bins are NaN. */
+export interface ViewFrame {
+  req: number;
+  t0: number;
+  t1: number;
+  nBins: number;
+  raw: boolean;
+  channels: Map<number, ChannelData>;
+}
+
+const MAGIC = 0x3156534a; // "JSV1" read as a little-endian u32
+const HEADER_BYTES = 32;
+const FLAG_RAW = 1;
+
+export function decodeView(buf: ArrayBuffer): ViewFrame {
+  const dv = new DataView(buf);
+  if (buf.byteLength < HEADER_BYTES || dv.getUint32(0, true) !== MAGIC) {
+    throw new Error('not a view frame');
+  }
+  const req = dv.getUint32(4, true);
+  const t0 = dv.getFloat64(8, true);
+  const t1 = dv.getFloat64(16, true);
+  const nBins = dv.getUint32(24, true);
+  const nCh = dv.getUint16(28, true);
+  const flags = dv.getUint16(30, true);
+
+  // The header and channel table are multiples of 4 bytes, so the planes can be
+  // viewed in place as Float32Array (little-endian hosts only, which is all of them).
+  let offset = HEADER_BYTES + nCh * 4;
+  const plane = () => {
+    const p = new Float32Array(buf, offset, nBins);
+    offset += nBins * 4;
+    return p;
+  };
+  const channels = new Map<number, ChannelData>();
+  for (let c = 0; c < nCh; c++) {
+    const id = dv.getUint8(HEADER_BYTES + c * 4);
+    const analog = dv.getUint8(HEADER_BYTES + c * 4 + 1) === 0;
+    channels.set(
+      id,
+      analog
+        ? { kind: 'analog', min: plane(), max: plane(), mean: plane() }
+        : { kind: 'digital', min: plane(), max: plane() },
+    );
+  }
+  return { req, t0, t1, nBins, raw: (flags & FLAG_RAW) !== 0, channels };
+}

@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Joulescope capture view</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#17191c}
+a{color:#7fb3ff}a:hover{color:#a9cbff}
+button{font:inherit;cursor:pointer}
+select,input{font:inherit}
+</style>
+</helmet>
+<div style="height: 100vh; min-height: 760px; display: flex; flex-direction: column; background: #17191c; color: #e7e9ec; font-family: Inter, system-ui, sans-serif; font-size: 13px; overflow: hidden">
+
+  <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; background: #1f2226; border-bottom: 1px solid #2c3036">
+    <button type="button" onClick="{{toggleWave}}" aria-pressed="{{waveOn}}" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 20px; border-radius: 8px; border: 0; background: {{waveBg}}; color: #ffffff; font-weight: 600; font-size: 14px">
+      <sc-if value="{{waveOn}}" hint-placeholder-val="{{ false }}">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect width="12" height="12" rx="2" fill="currentColor"></rect></svg>Stop
+      </sc-if>
+      <sc-if value="{{waveOff}}" hint-placeholder-val="{{ true }}">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 0.5L11.5 6L2 11.5Z" fill="currentColor"></path></svg>Start
+      </sc-if>
+    </button>
+    <button type="button" onClick="{{toggleMeter}}" aria-pressed="{{meterOn}}" style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 8px; background: {{meterBg}}; color: #e7e9ec; border: 1px solid {{meterBorder}}; font-weight: 500">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0"></path><path d="M12 18l4-6"></path></svg>{{meterLabel}}
+    </button>
+
+    <div style="width: 1px; height: 26px; background: #2c3036; margin: 0 4px" aria-hidden="true"></div>
+
+    <div style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border-radius: 8px; background: #262a2f">
+      <span style="width: 8px; height: 8px; border-radius: 50%; background: #4ade80" aria-hidden="true"></span>
+      <div style="display: flex; flex-direction: column; line-height: 1.2">
+        <span style="font-weight: 600; font-size: 12px">JS220</span>
+        <span style="font-size: 11px; color: #9aa1aa">SN 003421 · 1 MS/s</span>
+      </div>
+    </div>
+    <label style="display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 4px 0 12px; border-radius: 8px; background: #262a2f; color: #9aa1aa; font-size: 12px">Duration
+      <select style="height: 30px; background: transparent; color: #e7e9ec; border: 0; padding: 0 6px"><option>10 s</option><option>1 min</option><option>Looping</option></select>
+    </label>
+
+    <div style="display: flex; align-items: center; height: 40px; border-radius: 8px; background: #262a2f; overflow: hidden">
+      <button type="button" onClick="{{openTrig}}" style="display: flex; align-items: center; gap: 8px; height: 100%; padding: 0 12px; background: transparent; border: 0; color: #e7e9ec; font-size: 12px">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 18h6V6h6v12h6"></path></svg>
+        <span style="color: #9aa1aa">Trigger</span><span style="font-weight: 600">{{trigChip}}</span>
+      </button>
+      <sc-if value="{{hasTrig}}" hint-placeholder-val="{{ true }}">
+        <button type="button" onClick="{{clearTrig}}" aria-label="Remove all triggers" title="Remove all triggers" style="width: 32px; height: 100%; background: transparent; border: 0; border-left: 1px solid #343940; color: #9aa1aa; font-size: 16px">×</button>
+      </sc-if>
+    </div>
+
+    <div style="flex: 1"></div>
+
+    <div style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: 8px; background: {{fuseBg}}; border: 1px solid {{fuseBorder}}">
+      <span style="width: 8px; height: 8px; border-radius: 50%; background: {{fuseDot}}" aria-hidden="true"></span>
+      <div style="display: flex; flex-direction: column; line-height: 1.2">
+        <span style="font-weight: 600; font-size: 12px">Fuse {{fuseLabel}}</span>
+        <span style="font-size: 11px; color: #9aa1aa">1.0 A for 10 ms</span>
+      </div>
+      <button type="button" onClick="{{toggleFuse}}" style="margin-left: 6px; height: 26px; padding: 0 10px; border-radius: 6px; background: #31363c; color: #e7e9ec; border: 0; font-size: 12px">{{fuseAction}}</button>
+    </div>
+    <button type="button" onClick="{{togglePower}}" aria-pressed="{{powerCut}}" style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 8px; background: {{powerBg}}; color: {{powerInk}}; border: 1px solid {{powerBorder}}; font-weight: 600">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M12 2v10M6.3 6.3a8 8 0 1 0 11.4 0"></path></svg>{{powerLabel}}
+    </button>
+    <button type="button" aria-label="Settings" style="width: 40px; height: 40px; border-radius: 8px; background: transparent; border: 0; color: #9aa1aa; display: flex; align-items: center; justify-content: center">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"></path></svg>
+    </button>
+  </header>
+
+  <sc-if value="{{meterOn}}" hint-placeholder-val="{{ true }}">
+    <div style="display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px; background: #1b1e21; border-bottom: 1px solid #2c3036">
+      <sc-for list="{{meter}}" as="mt" hint-placeholder-count="5">
+        <div style="flex: 1 1 150px; padding: 8px 14px; border-radius: 8px; background: #23272b; border-top: 3px solid {{mt.color}}">
+          <div style="font-size: 11px; color: #9aa1aa; font-weight: 500">{{mt.k}}</div>
+          <div style="font-family: 'JetBrains Mono', monospace; font-size: 22px; font-weight: 500; margin-top: 2px">{{mt.v}}</div>
+        </div>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <div style="flex: 1; min-height: 0; display: flex; flex-wrap: wrap">
+    <main style="flex: 999 1 640px; min-width: 0; display: flex; flex-direction: column; min-height: 0">
+
+      <div style="display: flex; height: 52px; border-bottom: 1px solid #2c3036; background: #1b1e21">
+        <div style="width: 184px; flex-shrink: 0; display: flex; align-items: center; padding: 0 12px; border-right: 1px solid #2c3036; font-size: 12px; color: #9aa1aa">{{rangeLabel}}</div>
+        <div style="flex: 1; position: relative; overflow: hidden">
+          <div style="position: absolute; left: 0; right: 0; top: 0; height: 22px; border-bottom: 1px solid #2c3036">
+            <div style="position: absolute; top: 3px; left: 10px; font-size: 11px; color: #9aa1aa">Overview</div>
+            <svg viewBox="0 0 1000 100" preserveAspectRatio="none" style="position: absolute; inset: 3px 0; width: 100%; height: calc(100% - 6px); display: block" aria-hidden="true">
+              <path d="{{overview}}" style="fill: rgba(245,165,36,0.35); stroke: #f5a524; stroke-width: 1px; vector-effect: non-scaling-stroke"></path>
+            </svg>
+            <div style="position: absolute; top: 1px; bottom: 1px; left: {{vpLeft}}%; width: {{vpWidth}}%; min-width: 4px; border-radius: 3px; border: 1px solid #7fb3ff; background: rgba(127,179,255,0.18); box-sizing: border-box"></div>
+          </div>
+          <sc-for list="{{ticks}}" as="tk" hint-placeholder-count="10">
+            <div style="position: absolute; top: 22px; bottom: 0; left: {{tk.left}}%; border-left: 1px solid #3a3f46; padding-left: 5px; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #9aa1aa; line-height: 30px; white-space: nowrap">{{tk.label}}</div>
+          </sc-for>
+        </div>
+      </div>
+
+      <div style="flex: 1; min-height: 0; overflow-y: auto; position: relative">
+        <sc-for list="{{channels}}" as="ch" hint-placeholder-count="7">
+          <div style="display: flex; height: {{ch.h}}px; border-bottom: 1px solid #24282c">
+            <div style="width: 184px; flex-shrink: 0; padding: 8px 12px 8px 10px; box-sizing: border-box; border-right: 1px solid #2c3036; background: #1f2226; display: flex; gap: 10px; overflow: hidden">
+              <span style="width: 4px; border-radius: 2px; background: {{ch.color}}; flex-shrink: 0" aria-hidden="true"></span>
+              <div style="display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0">
+                <span style="font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ch.name}}</span>
+                <sc-if value="{{ch.analog}}" hint-placeholder-val="{{ true }}">
+                  <span style="font-family: 'JetBrains Mono', monospace; font-size: 15px; font-weight: 500; color: {{ch.color}}">{{ch.value}}</span>
+                  <span style="font-size: 11px; color: #9aa1aa">{{ch.range}}</span>
+                </sc-if>
+              </div>
+            </div>
+            <div style="flex: 1; position: relative; min-width: 0">
+              <svg viewBox="0 0 1000 100" preserveAspectRatio="none" style="position: absolute; inset: 4px 0; width: 100%; height: calc(100% - 8px); display: block" aria-hidden="true">
+                <path d="{{ch.path}}" style="fill: {{ch.fill}}; stroke: {{ch.color}}; stroke-width: 1.5px; vector-effect: non-scaling-stroke; stroke-linejoin: round"></path>
+              </svg>
+            </div>
+          </div>
+        </sc-for>
+
+        <div style="position: absolute; top: 0; bottom: 0; left: 184px; right: 0; pointer-events: none">
+          <sc-if value="{{selVisible}}" hint-placeholder-val="{{ true }}">
+            <div style="position: absolute; top: 0; bottom: 0; left: {{selLeft}}%; width: {{selWidth}}%; background: rgba(127,179,255,0.08)"></div>
+          </sc-if>
+          <sc-if value="{{aVisible}}" hint-placeholder-val="{{ true }}">
+            <div style="position: absolute; top: 0; bottom: 0; left: {{aLeft}}%; border-left: 2px solid #7fb3ff">
+              <span style="position: absolute; top: 4px; left: -2px; background: #3b82f6; color: #fff; font-weight: 700; font-size: 11px; padding: 2px 7px; border-radius: 0 4px 4px 0">A1</span>
+            </div>
+          </sc-if>
+          <sc-if value="{{bVisible}}" hint-placeholder-val="{{ true }}">
+            <div style="position: absolute; top: 0; bottom: 0; left: {{bLeft}}%; border-left: 2px solid #7fb3ff">
+              <span style="position: absolute; top: 4px; left: -2px; background: #3b82f6; color: #fff; font-weight: 700; font-size: 11px; padding: 2px 7px; border-radius: 0 4px 4px 0">A2</span>
+            </div>
+          </sc-if>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; border-top: 1px solid #2c3036; background: #1f2226">
+        <div style="display: flex; border-radius: 6px; overflow: hidden; border: 1px solid #343940">
+          <button type="button" onClick="{{zoomOut}}" aria-label="Zoom out" style="width: 32px; height: 28px; background: #262a2f; color: #e7e9ec; border: 0; border-right: 1px solid #343940; font-size: 15px">−</button>
+          <button type="button" onClick="{{fit}}" style="height: 28px; padding: 0 12px; background: #262a2f; color: #e7e9ec; border: 0; border-right: 1px solid #343940; font-size: 12px">Fit</button>
+          <button type="button" onClick="{{zoomIn}}" aria-label="Zoom in" style="width: 32px; height: 28px; background: #262a2f; color: #e7e9ec; border: 0; font-size: 15px">+</button>
+        </div>
+        <div style="display: flex; border-radius: 6px; overflow: hidden; border: 1px solid #343940">
+          <button type="button" onClick="{{panLeft}}" aria-label="Pan left" style="width: 32px; height: 28px; background: #262a2f; color: #e7e9ec; border: 0; border-right: 1px solid #343940">‹</button>
+          <button type="button" onClick="{{panRight}}" aria-label="Pan right" style="width: 32px; height: 28px; background: #262a2f; color: #e7e9ec; border: 0">›</button>
+        </div>
+        <button type="button" onClick="{{toSel}}" style="height: 30px; padding: 0 12px; border-radius: 6px; background: #262a2f; color: #e7e9ec; border: 1px solid #343940; font-size: 12px">Zoom to A1–A2</button>
+        <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; margin-left: 8px; color: #e7e9ec">{{spanLabel}} / view</span>
+        <div style="flex: 1"></div>
+        <span style="font-size: 12px; color: #8a919a">Scroll to zoom · Drag to pan · Shift-drag to measure · M for marker</span>
+      </div>
+    </main>
+
+    <aside style="flex: 1 1 320px; max-width: 360px; min-width: 300px; display: flex; min-height: 0; border-left: 1px solid #2c3036; background: #1f2226">
+      <div style="flex: 1; display: flex; flex-direction: column; min-width: 0">
+        <div style="padding: 14px 16px 10px; font-weight: 600; font-size: 14px; border-bottom: 1px solid #2c3036">{{panelTitle}}</div>
+        <div style="flex: 1; overflow-y: auto; padding: 14px 16px">
+          <sc-if value="{{tabMeas}}" hint-placeholder-val="{{ true }}">
+            <div style="padding: 12px; border-radius: 8px; background: #262a2f">
+              <div style="display: flex; align-items: center; gap: 8px">
+                <span style="background: #3b82f6; color: #fff; font-weight: 700; font-size: 11px; padding: 2px 7px; border-radius: 4px">A1 → A2</span>
+                <span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 14px">{{m.dt}}</span>
+              </div>
+              <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #9aa1aa; margin-top: 6px">{{m.window}}</div>
+            </div>
+            <div style="margin-top: 12px; display: flex; flex-direction: column">
+              <sc-for list="{{stats}}" as="st" hint-placeholder-count="8">
+                <div style="display: flex; justify-content: space-between; align-items: baseline; padding: 8px 2px; border-bottom: 1px solid #2a2e33">
+                  <span style="color: #9aa1aa; font-size: 12px">{{st.k}}</span>
+                  <span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; font-weight: 500">{{st.v}}</span>
+                </div>
+              </sc-for>
+            </div>
+            <div style="margin-top: 16px; padding: 12px; border-radius: 8px; background: #262a2f">
+              <div style="font-size: 12px; color: #9aa1aa">Battery life, 220 mAh at the full-capture average</div>
+              <div style="font-family: 'JetBrains Mono', monospace; font-size: 18px; font-weight: 600; margin-top: 4px">{{life}}</div>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{tabMarkers}}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <sc-for list="{{markers}}" as="mk" hint-placeholder-count="2">
+                <div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: #262a2f">
+                  <span style="background: #3b82f6; color: #fff; font-weight: 700; font-size: 11px; padding: 2px 7px; border-radius: 4px">{{mk.id}}</span>
+                  <span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; flex: 1">{{mk.t}}</span>
+                  <span style="font-size: 12px; color: #9aa1aa">{{mk.note}}</span>
+                </div>
+              </sc-for>
+              <button type="button" style="height: 36px; border-radius: 8px; background: transparent; color: #e7e9ec; border: 1px dashed #4a5058; font-size: 12px">+ Add marker pair</button>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{tabTrig}}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 10px">
+              <div style="display: flex; align-items: center; justify-content: space-between">
+                <span style="font-size: 12px; color: #9aa1aa">{{trigSummary}}</span>
+                <sc-if value="{{hasTrig}}" hint-placeholder-val="{{ true }}">
+                  <button type="button" onClick="{{clearTrig}}" style="height: 26px; padding: 0 10px; border-radius: 6px; background: transparent; color: #f87171; border: 1px solid #5a3236; font-size: 12px">Remove all</button>
+                </sc-if>
+              </div>
+
+              <sc-for list="{{trigs}}" as="tg" hint-placeholder-count="2">
+                <div style="padding: 12px; border-radius: 8px; background: #262a2f; border-left: 3px solid {{tg.color}}">
+                  <div style="display: flex; align-items: center; gap: 8px">
+                    <span style="font-weight: 600; flex: 1">{{tg.source}}</span>
+                    <button type="button" onClick="{{tg.remove}}" aria-label="Remove trigger {{tg.source}}" title="Remove trigger" style="width: 28px; height: 28px; border-radius: 6px; background: transparent; border: 0; color: #9aa1aa; display: flex; align-items: center; justify-content: center">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg>
+                    </button>
+                  </div>
+                  <div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #c9cdd2; margin-top: 4px">{{tg.cond}}</div>
+                </div>
+              </sc-for>
+
+              <sc-if value="{{noTrig}}" hint-placeholder-val="{{ false }}">
+                <div style="padding: 16px; border-radius: 8px; border: 1px dashed #3a3f46; text-align: center">
+                  <div style="font-weight: 600">No trigger</div>
+                  <div style="font-size: 12px; color: #9aa1aa; margin-top: 4px">Start records immediately for the set duration.</div>
+                </div>
+              </sc-if>
+
+              <div style="display: flex; gap: 6px; flex-wrap: wrap">
+                <button type="button" onClick="{{addDigital}}" style="height: 32px; padding: 0 12px; border-radius: 6px; background: #262a2f; color: #e7e9ec; border: 1px solid #343940; font-size: 12px">+ GPI edge</button>
+                <button type="button" onClick="{{addLevel}}" style="height: 32px; padding: 0 12px; border-radius: 6px; background: #262a2f; color: #e7e9ec; border: 1px solid #343940; font-size: 12px">+ Current level</button>
+              </div>
+
+              <sc-if value="{{hasTrig}}" hint-placeholder-val="{{ true }}">
+                <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 6px; padding-top: 12px; border-top: 1px solid #2a2e33">
+                  <label style="display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #9aa1aa">Combine
+                    <select style="height: 30px; border-radius: 6px; background: #262a2f; color: #e7e9ec; border: 1px solid #343940; padding: 0 8px"><option>Any (OR)</option><option>All (AND)</option></select>
+                  </label>
+                  <label style="display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #9aa1aa">Pre-trigger
+                    <input type="text" value="20 ms" style="width: 90px; height: 28px; border-radius: 6px; background: #262a2f; color: #e7e9ec; border: 1px solid #343940; padding: 0 8px; font-family: 'JetBrains Mono', monospace">
+                  </label>
+                  <label style="display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #9aa1aa">Mode
+                    <select style="height: 30px; border-radius: 6px; background: #262a2f; color: #e7e9ec; border: 1px solid #343940; padding: 0 8px"><option>Single</option><option>Repeat</option></select>
+                  </label>
+                </div>
+              </sc-if>
+            </div>
+          </sc-if>
+        </div>
+      </div>
+      <nav style="width: 52px; flex-shrink: 0; border-left: 1px solid #2c3036; background: #1b1e21; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 10px" aria-label="Panels">
+        <sc-for list="{{tabs}}" as="tb" hint-placeholder-count="3">
+          <button type="button" onClick="{{tb.pick}}" aria-label="{{tb.label}}" title="{{tb.label}}" style="width: 40px; height: 40px; border-radius: 8px; border: 0; background: {{tb.bg}}; color: {{tb.ink}}; display: flex; align-items: center; justify-content: center">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="{{tb.icon}}"></path></svg>
+          </button>
+        </sc-for>
+      </nav>
+    </aside>
+  </div>
+
+  <footer style="display: flex; flex-wrap: wrap; gap: 18px; padding: 6px 14px; border-top: 1px solid #2c3036; background: #17191c; font-size: 11px; color: #8a919a">
+    <span>{{statusLine}}</span><span>Captured 10.000 s</span><span>Buffer 2.1 / 8.0 GB</span><span>Range auto</span><span>Supply 3.30 V</span>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = { center: 4.2065, span: 0.03, tab: 'trig', wave: false, mm: true, powerCut: false, fuseTripped: false,
+      trigs: [
+        { id: 1, source: 'GPI0 · TX_EN', cond: 'Rising edge', color: '#4ade80' },
+        { id: 2, source: 'Current', cond: '> 10.0 mA for ≥ 1 ms', color: '#f5a524' }
+      ], nextId: 3 };
+    this.A = 4.2000; this.B = 4.2130;
+  }
+  cur(t) {
+    let i = 8e-6 + 1.5e-6 * Math.sin(t * 377);
+    const d = t - Math.floor(t) - 0.2;
+    const inRadio = d >= 0 && d < 0.0125;
+    if (d >= 0 && d < 0.0025) i += 4e-3 * (d / 0.0025);
+    else if (d >= 0.0025 && d < 0.0085) i += 12e-3 + 0.6e-3 * Math.sin(d * 9000);
+    else if (d >= 0.0085 && d < 0.0105) i += 5.5e-3;
+    else if (d >= 0.0105 && d < 0.0125) i += 1.2e-3 * (1 - (d - 0.0105) / 0.002);
+    const q = (t * 4 - Math.floor(t * 4)) * 0.25;
+    if (q < 0.0012 && !inRadio) i += 0.8e-3 * (1 + 0.2 * Math.sin(q * 20000));
+    return i;
+  }
+  volt(t) { return 3.30 - 9 * this.cur(t) + 0.002 * Math.sin(t * 911); }
+  pow(t) { return this.volt(t) * this.cur(t); }
+  g0(t) { const d = t - Math.floor(t) - 0.2; return d >= 0.002 && d < 0.0085 ? 1 : 0; }
+  g1(t) { const q = (t * 4 - Math.floor(t * 4)) * 0.25; const d = t - Math.floor(t) - 0.2; return q < 0.0012 && !(d >= 0 && d < 0.0125) ? 1 : 0; }
+  g2(t) { const d = t - Math.floor(t) - 0.2; if (d >= 0.0105 && d < 0.0125) return Math.floor((d - 0.0105) / 0.00013) % 3 === 0 ? 0 : 1; return 1; }
+  g3() { return 0; }
+  env(fn, t0, t1, lo, hi, bins) {
+    let up = '', dn = '';
+    const w = (t1 - t0) / bins;
+    const y = (v) => (100 - (v - lo) / (hi - lo) * 100).toFixed(1);
+    for (let b = 0; b < bins; b++) {
+      let mn = Infinity, mx = -Infinity;
+      for (let s = 0; s <= 16; s++) {
+        const tt = t0 + w * (b + s / 16);
+        if (tt < 0 || tt > 10) continue;
+        const v = fn.call(this, tt);
+        if (v < mn) mn = v; if (v > mx) mx = v;
+      }
+      if (mn === Infinity) { mn = lo; mx = lo; }
+      const x = (b / (bins - 1) * 1000).toFixed(1);
+      up += (b ? 'L' : 'M') + x + ' ' + y(mx);
+      dn = 'L' + x + ' ' + y(mn) + dn;
+    }
+    return up + dn + 'Z';
+  }
+  fmtI(a) { return a >= 1e-3 ? (a * 1e3).toFixed(3) + ' mA' : (a * 1e6).toFixed(2) + ' µA'; }
+  fmtT(s) { return s >= 1 ? s.toFixed(3) + ' s' : s >= 1e-3 ? (s * 1e3).toFixed(2) + ' ms' : (s * 1e6).toFixed(1) + ' µs'; }
+  setView(center, span) {
+    span = Math.min(10, Math.max(0.0005, span));
+    center = Math.min(10 - span / 2, Math.max(span / 2, center));
+    this.setState({ center, span });
+  }
+  renderVals() {
+    const { center, span, tab, wave, mm, powerCut, fuseTripped } = this.state;
+    const t0 = center - span / 2, t1 = center + span / 2;
+    const bins = 400;
+    const pct = (t) => (t - t0) / span * 100;
+
+    const raw = span / 10, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+    const dec = Math.max(0, -Math.floor(Math.log10(step)));
+    const ticks = [];
+    for (let t = Math.ceil(t0 / step) * step; t < t1; t += step) ticks.push({ left: pct(t).toFixed(2), label: t.toFixed(dec) + ' s' });
+
+    const N = 4000; let sI = 0, sI2 = 0, sP = 0, mn = Infinity, mx = 0;
+    for (let k = 0; k < N; k++) {
+      const t = this.A + (this.B - this.A) * (k + 0.5) / N, i = this.cur(t);
+      sI += i; sI2 += i * i; sP += i * this.volt(t); if (i < mn) mn = i; if (i > mx) mx = i;
+    }
+    const dt = this.B - this.A, avg = sI / N, avgP = sP / N;
+    const stats = [
+      { k: 'Average current', v: this.fmtI(avg) }, { k: 'RMS current', v: this.fmtI(Math.sqrt(sI2 / N)) },
+      { k: 'Min current', v: this.fmtI(mn) }, { k: 'Max current', v: this.fmtI(mx) },
+      { k: 'Charge', v: (avg * dt * 1e6).toFixed(2) + ' µC' }, { k: 'Energy', v: (avgP * dt * 1e6).toFixed(2) + ' µJ' },
+      { k: 'Average power', v: (avgP * 1e3).toFixed(2) + ' mW' }, { k: 'Peak power', v: (mx * 3.2 * 1e3).toFixed(1) + ' mW' }
+    ];
+    if (!this._ov) {
+      this._ov = this.env(this.cur, 0, 10, 0, 0.0135, 500);
+      let s = 0; for (let k = 0; k < 200000; k++) s += this.cur(k / 20000); this._avgAll = s / 200000;
+    }
+    const hours = 0.220 / this._avgAll / 3600;
+
+    const C = { cur: '#f5a524', volt: '#38bdf8', pow: '#a78bfa', g0: '#4ade80', g1: '#f472b6', g2: '#facc15', g3: '#94a3b8' };
+    const aL = pct(this.A), bL = pct(this.B);
+    const alpha = (hex, a) => 'rgba(' + [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',') + ',' + a + ')';
+    const analog = (name, color, h, fn, lo, hi, range, value) => ({ name, color, fill: alpha(color, 0.18), h, analog: true, range, value, path: this.env(fn, t0, t1, lo, hi, bins) });
+    const dig = (name, color, fn) => ({ name, color, fill: alpha(color, 0.22), h: 40, analog: false, path: this.env(fn, t0, t1, -0.15, 1.15, bins) });
+    const channels = [
+      analog('Current', C.cur, 170, this.cur, -0.0005, 0.0135, 'Auto · 0–13.5 mA', this.fmtI(this.cur(this.A + 0.005))),
+      analog('Voltage', C.volt, 100, this.volt, 3.17, 3.32, '3.17–3.32 V', this.volt(this.A + 0.005).toFixed(4) + ' V'),
+      analog('Power', C.pow, 100, this.pow, -0.002, 0.042, '0–42 mW', (this.pow(this.A + 0.005) * 1e3).toFixed(2) + ' mW'),
+      dig('GPI0 · TX_EN', C.g0, this.g0), dig('GPI1 · SENSOR', C.g1, this.g1), dig('GPI2 · UART', C.g2, this.g2), dig('GPI3', C.g3, this.g3)
+    ];
+    const icons = {
+      meas: 'M3 6h18M3 12h18M3 18h18M8 3v6M16 9v6M11 15v6',
+      markers: 'M6 3v18M18 3v18M6 7h6l-2 3 2 3H6',
+      trig: 'M3 18h6V6h6v12h6'
+    };
+    const titles = { meas: 'Measurements', markers: 'Timing markers', trig: 'Trigger' };
+    const mkTab = (id) => ({ label: titles[id], icon: icons[id], bg: tab === id ? '#2f3540' : 'transparent', ink: tab === id ? '#7fb3ff' : '#9aa1aa', pick: () => this.setState({ tab: id }) });
+
+    const off = powerCut || fuseTripped;
+    const meter = [
+      { k: 'Current', color: C.cur, v: off ? '0.00 µA' : this.fmtI(this._avgAll) },
+      { k: 'Voltage', color: C.volt, v: off ? '0.0000 V' : '3.2998 V' },
+      { k: 'Power', color: C.pow, v: off ? '0.0 µW' : (this._avgAll * 3.2998 * 1e6).toFixed(1) + ' µW' },
+      { k: 'Charge', color: '#94a3b8', v: '1.214 mC' },
+      { k: 'Energy', color: '#94a3b8', v: '3.991 mJ' }
+    ];
+
+    const tl = this.state.trigs, nid = this.state.nextId;
+    const trigs = tl.map((t) => ({ ...t, remove: () => this.setState({ trigs: this.state.trigs.filter((x) => x.id !== t.id) }) }));
+    const add = (t) => this.setState({ trigs: this.state.trigs.concat([{ ...t, id: nid }]), nextId: nid + 1, tab: 'trig' });
+
+    return {
+      ticks, channels, stats, meter,
+      trigs, hasTrig: tl.length > 0, noTrig: tl.length === 0,
+      trigSummary: tl.length === 0 ? 'Off · free-running capture' : tl.length + (tl.length === 1 ? ' condition' : ' conditions'),
+      trigChip: tl.length === 0 ? 'None' : tl.length === 1 ? tl[0].source.split(' ·')[0] + ' · ' + tl[0].cond : tl.length + ' conditions',
+      clearTrig: () => this.setState({ trigs: [] }),
+      openTrig: () => this.setState({ tab: 'trig' }),
+      addDigital: () => add({ source: 'GPI1 · SENSOR', cond: 'Falling edge', color: '#f472b6' }),
+      addLevel: () => add({ source: 'Current', cond: '> 5.0 mA for ≥ 500 µs', color: '#f5a524' }),
+      waveOn: wave, waveOff: !wave, waveBg: wave ? '#dc4c4c' : '#2f7d4f',
+      meterOn: mm, meterLabel: mm ? 'Stop multimeter' : 'Start multimeter', meterBg: mm ? '#2a3140' : '#262a2f', meterBorder: mm ? '#4b6a9b' : '#343940',
+      powerCut, powerLabel: powerCut ? 'Restore power' : 'Cut power',
+      powerBg: powerCut ? '#dc4c4c' : '#262a2f', powerInk: '#ffffff', powerBorder: powerCut ? '#dc4c4c' : '#343940',
+      fuseLabel: fuseTripped ? 'tripped' : 'OK', fuseAction: fuseTripped ? 'Reset' : 'Test trip',
+      fuseDot: fuseTripped ? '#f87171' : '#4ade80', fuseBg: fuseTripped ? '#3a2326' : '#262a2f', fuseBorder: fuseTripped ? '#dc4c4c' : 'transparent',
+      statusLine: (wave ? 'Waveform running' : 'Waveform stopped') + ' · ' + (mm ? 'Meter running' : 'Meter stopped') + ' · ' + (fuseTripped ? 'Target off (fuse)' : powerCut ? 'Target off' : 'Target on'),
+      toggleWave: () => this.setState({ wave: !wave }),
+      toggleMeter: () => this.setState({ mm: !mm }),
+      togglePower: () => this.setState({ powerCut: !powerCut }),
+      toggleFuse: () => this.setState({ fuseTripped: !fuseTripped }),
+      aVisible: aL >= 0 && aL <= 100, bVisible: bL >= 0 && bL <= 100,
+      aLeft: aL.toFixed(2), bLeft: bL.toFixed(2),
+      selVisible: bL > 0 && aL < 100,
+      selLeft: Math.max(0, aL).toFixed(2), selWidth: (Math.min(100, bL) - Math.max(0, aL)).toFixed(2),
+      overview: this._ov, vpLeft: (t0 / 10 * 100).toFixed(2), vpWidth: (span / 10 * 100).toFixed(2),
+      spanLabel: this.fmtT(span), rangeLabel: t0.toFixed(4) + ' – ' + t1.toFixed(4) + ' s',
+      m: { dt: this.fmtT(dt), window: this.A.toFixed(4) + ' s → ' + this.B.toFixed(4) + ' s' },
+      life: hours >= 24 ? (hours / 24).toFixed(1) + ' days' : hours.toFixed(1) + ' h',
+      markers: [{ id: 'A1', t: this.A.toFixed(6) + ' s', note: 'TX ramp' }, { id: 'A2', t: this.B.toFixed(6) + ' s', note: 'Back to sleep' }],
+      tabs: [mkTab('meas'), mkTab('markers'), mkTab('trig')], panelTitle: titles[tab],
+      tabMeas: tab === 'meas', tabMarkers: tab === 'markers', tabTrig: tab === 'trig',
+      fit: () => this.setView(5, 10),
+      zoomIn: () => this.setView(center, span / 3),
+      zoomOut: () => this.setView(center, span * 3),
+      panLeft: () => this.setView(center - span * 0.4, span),
+      panRight: () => this.setView(center + span * 0.4, span),
+      toSel: () => this.setView((this.A + this.B) / 2, (this.B - this.A) * 1.6)
+    };
+  }
+}
+</script>
+</body>
+</html>

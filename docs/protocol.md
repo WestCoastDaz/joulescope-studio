@@ -1,0 +1,94 @@
+# WebSocket protocol (version 1)
+
+One socket at `/ws`. Text frames carry JSON control messages; binary frames carry waveform data.
+Time is always float64 seconds from the start of the capture.
+
+The implementations are `backend/protocol.py` and `frontend/src/lib/protocol.ts`. Change all three together.
+
+## JSON messages
+
+Every message is an object with a `type`. Requests carry a client-chosen `req` (unsigned 32-bit integer) that the reply echoes.
+
+### Implemented
+
+**`hello`** (server → client, once on connect)
+
+```json
+{
+  "type": "hello",
+  "protocol": 1,
+  "device": { "model": "JS220", "serial": "SIM00001", "sample_rate": 1000000, "sim": true },
+  "channels": [
+    { "id": 0, "key": "i", "name": "Current", "kind": "analog", "unit": "A", "color": "#f5a524" },
+    { "id": 3, "key": "gpi0", "name": "GPI0 · TX_EN", "kind": "digital", "unit": "", "color": "#4ade80" }
+  ],
+  "state": { }
+}
+```
+
+Channel ids: 0 current, 1 voltage, 2 power, 3–6 GPI0–3.
+
+**`state`** (server → client; currently only sent inside `hello`)
+
+```json
+{
+  "wave": false,
+  "meter": false,
+  "power": true,
+  "fuse": { "tripped": false, "threshold_a": 1.0, "duration_s": 0.01 },
+  "range": "auto",
+  "captured_s": 10.0,
+  "buffer": { "used": 130000000, "cap": 130000000 }
+}
+```
+
+From Milestone 2 it is also pushed as `{"type": "state", "state": {...}}` on change and at about 20 Hz while capturing. The client follows a live capture by watching `captured_s` and re-issuing `view.request`.
+
+**`view.request`** (client → server)
+
+```json
+{ "type": "view.request", "req": 7, "t0": 4.1915, "t1": 4.2215, "px": 1870, "channels": [0, 1, 2, 3, 4, 5, 6] }
+```
+
+`t1 > t0`, `1 ≤ px ≤ 8192`, `channels` is a non-empty list of distinct ids. The reply is a binary view frame.
+
+**`error`** (server → client)
+
+```json
+{ "type": "error", "req": 7, "code": "bad_request", "message": "px must be an integer from 1 to 8192" }
+```
+
+Codes: `bad_request`, `unknown_type`. `req` is null when the request could not be parsed.
+
+### Planned
+
+| Type | Direction | Milestone |
+|---|---|---|
+| `capture.start {duration_s \| null}`, `capture.stop` | C→S | 2 |
+| `stats.request {req, t0, t1}` → `stats.result` | C→S / S→C | 4 |
+| `meter.start`, `meter.stop` → `meter {i, v, p, charge, energy}` at 2 Hz | C→S / S→C | 5 |
+| `power.set {on}`, `fuse.reset` | C→S | 5 |
+| `trigger.set {conditions[], combine, pre_s, mode}` | C→S | 6 |
+
+## Binary view frame
+
+Little-endian. Every section is a multiple of 4 bytes, so the planes can be read in place as `Float32Array`.
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | 4 bytes | magic `JSV1` |
+| 4 | u32 | `req` |
+| 8 | f64 | `t0` |
+| 16 | f64 | `t1` |
+| 24 | u32 | `n_bins` |
+| 28 | u16 | `n_ch` |
+| 30 | u16 | `flags` (bit 0 = raw) |
+| 32 | `n_ch` × 4 bytes | channel table: u8 channel id, u8 kind (0 analog, 1 digital), u16 reserved |
+| 32 + 4·`n_ch` | float32 planes | `n_bins` values each, in table order |
+
+Planes per channel: analog has `min`, `max`, `mean`; digital has `min`, `max` (values 0 or 1).
+
+- With `dt = (t1 − t0) / n_bins`, bin `k` covers `[t0 + k·dt, t0 + (k+1)·dt)`.
+- Bins with no captured samples are NaN.
+- **Raw mode:** when the request asks for one sample per pixel or finer, `n_bins` is the number of samples in the window (fewer than `px`), `t0`/`t1` are snapped outward to sample boundaries, and bin `k` is the single sample at `t0 + k·dt`. In this mode `min = max = mean`.
+- Power is I × V computed per sample before any reduction.
