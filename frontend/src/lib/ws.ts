@@ -43,9 +43,16 @@ export class Client {
     };
   }
 
+  /** Send a control message that has no direct reply. Dropped if not connected. */
+  send(msg: { type: string; [key: string]: unknown }): void {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+  }
+
   /** Ask for per-pixel envelopes of [t0, t1). Resolves with the matching binary
-   *  frame, or rejects on a backend error or a dropped connection. */
-  requestView(t0: number, t1: number, px: number, channels: number[]): Promise<ViewFrame> {
+   *  frame, or rejects on a backend error or a dropped connection.
+   *  With `live`, only the span matters: the backend places the window at the
+   *  newest sample and the frame's t0/t1 say where it ended up. */
+  requestView(t0: number, t1: number, px: number, channels: number[], live = false): Promise<ViewFrame> {
     const ws = this.ws;
     if (!ws || ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error('not connected'));
     const req = this.nextReq;
@@ -53,7 +60,7 @@ export class Client {
     this.nextReq = (this.nextReq + 1) >>> 0 || 1;
     return new Promise((resolve, reject) => {
       this.pending.set(req, { resolve, reject });
-      ws.send(JSON.stringify({ type: 'view.request', req, t0, t1, px, channels }));
+      ws.send(JSON.stringify({ type: 'view.request', req, t0, t1, px, channels, live }));
     });
   }
 

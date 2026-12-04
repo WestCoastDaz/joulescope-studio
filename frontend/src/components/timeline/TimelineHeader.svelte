@@ -11,23 +11,46 @@
 
   const t0 = $derived(ui.view.t0);
   const t1 = $derived(ui.view.t1);
+  const running = $derived(ui.dev?.wave ?? false);
   const captured = $derived(ui.dev?.captured_s ?? 0);
+  // While capturing, the strip spans the full planned duration and fills from the left.
+  const total = $derived(running ? (ui.dev?.duration_s ?? 0) : captured);
   const pct = (t: number) => ((t - t0) / (t1 - t0)) * 100;
   const ticks = $derived(rulerTicks(t0, t1));
 
   let stripW = $state(0);
   let overview = $state.raw<ViewFrame | null>(null);
 
-  // The overview shows the whole capture, so it only reloads when that changes.
+  const LIVE_REFRESH_MS = 500;
+  let liveBusy = false;
+  let liveLast = 0;
+
   $effect(() => {
-    if (!ui.connected || stripW <= 0 || captured <= 0) {
+    if (!ui.connected || stripW <= 0 || captured <= 0 || total <= 0) {
       overview = null;
       return;
     }
-    let stale = false;
     const px = Math.round(stripW * (window.devicePixelRatio || 1));
+
+    if (running) {
+      // `captured` changes 20 times a second; redrawing the whole capture that
+      // often is wasted work, so refresh at a slower, fixed pace.
+      const now = performance.now();
+      if (liveBusy || now - liveLast < LIVE_REFRESH_MS) return;
+      liveBusy = true;
+      liveLast = now;
+      client
+        .requestView(0, total, px, [CURRENT])
+        .then((f) => ui.dev?.wave && (overview = f))
+        .catch(() => {})
+        .finally(() => (liveBusy = false));
+      return;
+    }
+
+    // Stopped: the overview only reloads when the capture or the width changes.
+    let stale = false;
     client
-      .requestView(0, captured, px, [CURRENT])
+      .requestView(0, total, px, [CURRENT])
       .then((f) => !stale && (overview = f))
       .catch(() => {});
     return () => {
@@ -41,11 +64,11 @@
   <div class="strip" bind:clientWidth={stripW}>
     <div class="overview">
       <div class="trace">
-        <TraceCanvas frame={overview} channelId={CURRENT} t0={0} t1={captured} lo={0} hi={0.0135} color="#f5a524" fillAlpha={0.35} lineWidth={1} pad={0} />
+        <TraceCanvas frame={overview} channelId={CURRENT} t0={0} t1={total} lo={0} hi={0.0135} color="#f5a524" fillAlpha={0.35} lineWidth={1} pad={0} />
       </div>
       <div class="caption">Overview</div>
-      {#if captured > 0}
-        <div class="viewport" style:left="{(t0 / captured) * 100}%" style:width="{((t1 - t0) / captured) * 100}%"></div>
+      {#if captured > 0 && total > 0}
+        <div class="viewport" style:left="{(t0 / total) * 100}%" style:width="{((t1 - t0) / total) * 100}%"></div>
       {/if}
     </div>
     {#each ticks as tk (tk.t)}

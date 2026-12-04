@@ -28,7 +28,7 @@ Every message is an object with a `type`. Requests carry a client-chosen `req` (
 
 Channel ids: 0 current, 1 voltage, 2 power, 3–6 GPI0–3.
 
-**`state`** (server → client; currently only sent inside `hello`)
+**`state`** (server → client)
 
 ```json
 {
@@ -38,19 +38,41 @@ Channel ids: 0 current, 1 voltage, 2 power, 3–6 GPI0–3.
   "fuse": { "tripped": false, "threshold_a": 1.0, "duration_s": 0.01 },
   "range": "auto",
   "captured_s": 10.0,
+  "duration_s": 10.0,
   "buffer": { "used": 130000000, "cap": 130000000 }
 }
 ```
 
-From Milestone 2 it is also pushed as `{"type": "state", "state": {...}}` on change and at about 20 Hz while capturing. The client follows a live capture by watching `captured_s` and re-issuing `view.request`.
+This object is the `state` field of `hello`. It is also pushed as `{"type": "state", "state": {...}}` at 20 Hz while a capture is running, and once when a capture starts or ends.
+
+- `wave` is true while a capture is running.
+- `captured_s` is how much has been captured; `duration_s` is the length the capture will reach.
+
+**`capture.start`** (client → server)
+
+```json
+{ "type": "capture.start", "duration_s": 10 }
+```
+
+Starts a new capture, discarding the previous one. `duration_s` is a number of seconds up to 600. The capture stops by itself when it reaches that length. There is no direct reply; the next `state` shows `wave: true`. If a capture is already running the reply is an `error` with code `busy`.
+
+**`capture.stop`** (client → server)
+
+```json
+{ "type": "capture.stop" }
+```
+
+Stops the running capture and keeps what was captured. It does nothing if no capture is running.
 
 **`view.request`** (client → server)
 
 ```json
-{ "type": "view.request", "req": 7, "t0": 4.1915, "t1": 4.2215, "px": 1870, "channels": [0, 1, 2, 3, 4, 5, 6] }
+{ "type": "view.request", "req": 7, "t0": 4.1915, "t1": 4.2215, "px": 1870, "channels": [0, 1, 2, 3, 4, 5, 6], "live": false }
 ```
 
 `t1 > t0`, `1 ≤ px ≤ 8192`, `channels` is a non-empty list of distinct ids. The reply is a binary view frame.
+
+`live` is optional. When it is true only the span `t1 − t0` is used: the backend places the window so it ends at the newest sample (or starts at 0 until the capture is longer than the span), and the frame's `t0`/`t1` say where it landed. The client follows a running capture by sending a live request on each animation frame, one at a time.
 
 **`error`** (server → client)
 
@@ -58,13 +80,13 @@ From Milestone 2 it is also pushed as `{"type": "state", "state": {...}}` on cha
 { "type": "error", "req": 7, "code": "bad_request", "message": "px must be an integer from 1 to 8192" }
 ```
 
-Codes: `bad_request`, `unknown_type`. `req` is null when the request could not be parsed.
+Codes: `bad_request`, `unknown_type`, `busy`. `req` is null when the request could not be parsed.
 
 ### Planned
 
 | Type | Direction | Milestone |
 |---|---|---|
-| `capture.start {duration_s \| null}`, `capture.stop` | C→S | 2 |
+| `capture.start` with `duration_s: null` (looping, needs the ring buffer) | C→S | 3 |
 | `stats.request {req, t0, t1}` → `stats.result` | C→S / S→C | 4 |
 | `meter.start`, `meter.stop` → `meter {i, v, p, charge, energy}` at 2 Hz | C→S / S→C | 5 |
 | `power.set {on}`, `fuse.reset` | C→S | 5 |

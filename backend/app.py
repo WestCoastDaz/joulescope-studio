@@ -12,10 +12,32 @@ from .protocol import N_CHANNELS, pack_view
 from .session import Session
 
 MAX_PX = 8192
+MAX_DURATION_S = 600.0
+STATE_PUSH_S = 0.05  # 20 Hz while a capture is running
 
 
 class BadRequest(Exception):
     pass
+
+
+class Connection:
+    """One client socket. The message handler and the state pusher both send on
+    it, so sends go through a lock to keep frames whole and in order."""
+
+    def __init__(self, sock: WebSocket):
+        self.sock = sock
+        self._lock = asyncio.Lock()
+
+    async def send_json(self, msg: dict) -> None:
+        async with self._lock:
+            await self.sock.send_json(msg)
+
+    async def send_bytes(self, data: bytes) -> None:
+        async with self._lock:
+            await self.sock.send_bytes(data)
+
+    async def error(self, req, code: str, message: str) -> None:
+        await self.send_json({"type": "error", "req": req, "code": code, "message": message})
 
 
 def create_app(session: Session) -> FastAPI:
@@ -28,17 +50,36 @@ def create_app(session: Session) -> FastAPI:
     @app.websocket("/ws")
     async def ws(sock: WebSocket) -> None:
         await sock.accept()
-        await sock.send_json(session.hello())
-        while True:
-            frame = await sock.receive()
-            if frame["type"] == "websocket.disconnect":
-                return
-            await _handle(sock, session, frame.get("text"))
+        conn = Connection(sock)
+        seen = session.version  # read before hello so no change can be missed
+        await conn.send_json(session.hello())
+        pusher = asyncio.create_task(_push_state(conn, session, seen))
+        try:
+            while True:
+                frame = await sock.receive()
+                if frame["type"] == "websocket.disconnect":
+                    return
+                await _handle(conn, session, frame.get("text"))
+        finally:
+            pusher.cancel()
 
     return app
 
 
-async def _handle(sock: WebSocket, session: Session, text: str | None) -> None:
+async def _push_state(conn: Connection, session: Session, seen: int) -> None:
+    """Send `state` at 20 Hz while capturing, and once whenever a capture starts or ends."""
+    try:
+        while True:
+            await asyncio.sleep(STATE_PUSH_S)
+            version = session.version
+            if session.running or version != seen:
+                seen = version
+                await conn.send_json({"type": "state", "state": session.state()})
+    except Exception:
+        return  # the socket closed under us; the receive loop handles the disconnect
+
+
+async def _handle(conn: Connection, session: Session, text: str | None) -> None:
     """Dispatch one client message. A bad message gets an `error` reply and the
     socket stays open; `text` is None when the client sent a binary frame."""
     req = None
@@ -51,19 +92,33 @@ async def _handle(sock: WebSocket, session: Session, text: str | None) -> None:
             raise BadRequest("expected a JSON object")
         req = msg.get("req")
         kind = msg.get("type")
+
         if kind == "view.request":
-            t0, t1, px, channels = _parse_view_request(msg)
+            t0, t1, px, channels, live = _parse_view_request(msg)
             # The reduction is CPU-bound numpy; keep it off the event loop.
-            view = await asyncio.to_thread(session.view, t0, t1, px, channels)
-            await sock.send_bytes(pack_view(req, view))
+            view = await asyncio.to_thread(session.view, t0, t1, px, channels, live)
+            await conn.send_bytes(pack_view(req, view))
+
+        elif kind == "capture.start":
+            duration = msg.get("duration_s")
+            if not _is_number(duration) or not 0 < duration <= MAX_DURATION_S:
+                raise BadRequest(f"duration_s must be a number of seconds up to {MAX_DURATION_S:g}")
+            # Starting and stopping join threads, so they run off the event loop too.
+            if not await asyncio.to_thread(session.start_capture, float(duration)):
+                await conn.error(req, "busy", "a capture is already running")
+
+        elif kind == "capture.stop":
+            await asyncio.to_thread(session.stop_capture)
+
         else:
-            await _error(sock, req, "unknown_type", f"unknown message type: {kind!r}")
+            await conn.error(req, "unknown_type", f"unknown message type: {kind!r}")
     except BadRequest as e:
-        await _error(sock, req, "bad_request", str(e))
+        await conn.error(req, "bad_request", str(e))
 
 
-def _parse_view_request(msg: dict) -> tuple[float, float, int, list[int]]:
+def _parse_view_request(msg: dict) -> tuple[float, float, int, list[int], bool]:
     req, t0, t1, px, channels = (msg.get(k) for k in ("req", "t0", "t1", "px", "channels"))
+    live = msg.get("live", False)
     if not _is_int(req) or not 0 <= req < 2**32:
         raise BadRequest("req must be an unsigned 32-bit integer")
     if not _is_number(t0) or not _is_number(t1) or not t1 > t0:
@@ -77,7 +132,9 @@ def _parse_view_request(msg: dict) -> tuple[float, float, int, list[int]]:
         or len(set(channels)) != len(channels)
     ):
         raise BadRequest("channels must be a non-empty list of distinct channel ids")
-    return float(t0), float(t1), px, channels
+    if not isinstance(live, bool):
+        raise BadRequest("live must be a boolean")
+    return float(t0), float(t1), px, channels, live
 
 
 # JSON true/false arrive as Python bools, which are ints; reject them as numbers.
@@ -87,7 +144,3 @@ def _is_int(x) -> bool:
 
 def _is_number(x) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
-
-
-async def _error(sock: WebSocket, req, code: str, message: str) -> None:
-    await sock.send_json({"type": "error", "req": req, "code": code, "message": message})

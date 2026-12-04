@@ -32,6 +32,9 @@ export function rowLayout(ch: ChannelInfo): RowLayout {
   return ANALOG_ROWS[ch.key] ?? DIGITAL_ROW;
 }
 
+/** Width of the scrolling window shown while a capture is running. */
+export const LIVE_SPAN_S = 2;
+
 export const ui = $state({
   // From the backend: `hello` fills device and channels, `state` messages update dev.
   connected: false,
@@ -39,9 +42,14 @@ export const ui = $state({
   channels: [] as ChannelInfo[],
   dev: null as DeviceState | null,
 
-  // The mockup's default view and marker pair. Navigation and dragging come later.
-  view: { t0: 4.1915, t1: 4.2215 },
+  // The visible window. While a capture runs it follows the newest data; when
+  // the capture ends it shows the whole capture. Free navigation comes later.
+  view: { t0: 0, t1: LIVE_SPAN_S },
+  // The mockup's marker pair; dragging comes with the markers milestone.
   markers: { a: 4.2, b: 4.213 },
+
+  /** Capture length in seconds chosen in the top bar. */
+  duration: 10,
 
   tab: 'meas' as PanelTab,
   meterOpen: true,
@@ -56,14 +64,30 @@ export const client = new Client({
     ui.device = msg.device;
     ui.channels = msg.channels;
     ui.dev = msg.state;
+    if (!msg.state.wave) fitView(msg.state);
   },
   onState(state) {
+    const wasRunning = ui.dev?.wave ?? false;
     ui.dev = state;
+    if (wasRunning && !state.wave) fitView(state);
   },
   onConnection(connected) {
     ui.connected = connected;
   },
 });
+
+/** Show the whole capture, or an empty live-sized window if there is none. */
+function fitView(state: DeviceState): void {
+  ui.view = { t0: 0, t1: state.captured_s > 0 ? state.captured_s : LIVE_SPAN_S };
+}
+
+export function startCapture(): void {
+  client.send({ type: 'capture.start', duration_s: ui.duration });
+}
+
+export function stopCapture(): void {
+  client.send({ type: 'capture.stop' });
+}
 
 export function addTrigger(card: Omit<TriggerCard, 'id'>): void {
   ui.triggers.push({ ...card, id: ui.nextTriggerId++ });

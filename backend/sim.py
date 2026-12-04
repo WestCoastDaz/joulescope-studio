@@ -68,6 +68,7 @@ class SimDevice:
         self._chunk = max(1, round(sample_rate * chunk_s))
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
+        self._lock = threading.Lock()
 
     def generate(self, sample_id: int, n: int) -> SampleChunk:
         i, v, gpi = signal_model(sample_id, n, self.info.sample_rate)
@@ -80,17 +81,21 @@ class SimDevice:
         self.stop()
 
     def start(self, on_chunk: ChunkCallback) -> None:
-        if self._thread is not None:
-            raise RuntimeError("already streaming")
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._run, args=(on_chunk,), name="sim-stream", daemon=True)
-        self._thread.start()
+        with self._lock:
+            if self._thread is not None:
+                raise RuntimeError("already streaming")
+            self._stop.clear()
+            self._thread = threading.Thread(target=self._run, args=(on_chunk,), name="sim-stream", daemon=True)
+            self._thread.start()
 
     def stop(self) -> None:
-        thread, self._thread = self._thread, None
-        if thread is not None:
-            self._stop.set()
-            thread.join()
+        """Stop streaming. Safe to call from any thread except the stream thread,
+        and safe to call twice; no chunk is delivered after it returns."""
+        with self._lock:
+            thread, self._thread = self._thread, None
+            if thread is not None:
+                self._stop.set()
+                thread.join()
 
     def status(self) -> dict:
         return {

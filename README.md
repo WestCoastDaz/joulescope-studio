@@ -19,7 +19,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. The dev server proxies `/ws` and `/api` to the backend on port 8000 (override with `JS_BACKEND=http://host:port`).
+Open http://localhost:5173 and press Start. The dev server proxies `/ws` and `/api` to the backend on port 8000 (override with `JS_BACKEND=http://host:port`).
 
 ## Checks
 
@@ -30,4 +30,6 @@ cd frontend && npm run check  # types
 
 ## Status
 
-Milestone 1: simulator backend and the static frontend shell. The WebSocket format is in `docs/protocol.md`.
+Milestones 1 and 2: simulator backend, frontend shell, and live capture with Start/Stop. The WebSocket format is in `docs/protocol.md`.
+
+Add `--prefill` to the backend command to start with a finished 10 s capture already loaded.

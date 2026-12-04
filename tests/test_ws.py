@@ -31,6 +31,7 @@ def test_hello(client):
     state = hello["state"]
     assert state["captured_s"] == 2.0
     assert state["buffer"] == {"used": 2 * FS * 13, "cap": 2 * FS * 13}
+    assert state["duration_s"] == 2.0
     assert state["power"] is True and state["fuse"]["tripped"] is False
     assert state["wave"] is False and state["range"] == "auto"
 

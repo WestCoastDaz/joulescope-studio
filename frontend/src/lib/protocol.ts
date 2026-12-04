@@ -25,6 +25,8 @@ export interface DeviceState {
   fuse: { tripped: boolean; threshold_a: number; duration_s: number };
   range: string;
   captured_s: number;
+  /** Length the current capture will reach (or reached, if it ran to the end). */
+  duration_s: number;
   buffer: { used: number; cap: number };
 }
 

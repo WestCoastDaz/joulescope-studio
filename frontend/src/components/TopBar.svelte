@@ -1,9 +1,9 @@
 <script lang="ts">
   import { fmtSampleRate, fmtTime } from '../lib/format';
-  import { clearTriggers, ui } from '../lib/state.svelte';
+  import { clearTriggers, startCapture, stopCapture, ui } from '../lib/state.svelte';
 
-  // Start/Stop, power and fuse reset are inert in this milestone: they reflect
-  // backend state but send nothing. Target-affecting actions will always need a click.
+  // Power and fuse reset are inert for now: they reflect backend state but send
+  // nothing. Target-affecting actions will always need a click.
   const waveOn = $derived(ui.dev?.wave ?? false);
   const powerCut = $derived(ui.dev ? !ui.dev.power : false);
   const fuse = $derived(ui.dev?.fuse);
@@ -23,7 +23,7 @@
 </script>
 
 <header>
-  <button type="button" class="wave" class:on={waveOn} aria-pressed={waveOn}>
+  <button type="button" class="wave" class:on={waveOn} aria-pressed={waveOn} disabled={!ui.connected} onclick={waveOn ? stopCapture : startCapture}>
     {#if waveOn}
       <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect width="12" height="12" rx="2" fill="currentColor" /></svg>Stop
     {:else}
@@ -46,10 +46,11 @@
   </div>
   <label class="chip duration">
     Duration
-    <select>
-      <option>10 s</option>
-      <option>1 min</option>
-      <option>Looping</option>
+    <select bind:value={ui.duration} disabled={waveOn}>
+      <option value={10}>10 s</option>
+      <option value={60}>1 min</option>
+      <!-- Needs the ring buffer from the timeline-engine milestone. -->
+      <option disabled>Looping</option>
     </select>
   </label>
 
@@ -110,6 +111,10 @@
   }
   .wave.on {
     background: var(--stop);
+  }
+  .wave:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
   .meter {
     gap: 8px;
