@@ -15,6 +15,29 @@ export function fmtPower(w: number): string {
   return Math.abs(w) >= 1e-3 ? (w * 1e3).toFixed(2) + ' mW' : (w * 1e6).toFixed(1) + ' µW';
 }
 
+const SI_PREFIXES: [number, string][] = [
+  [1, ''],
+  [1e-3, 'm'],
+  [1e-6, 'µ'],
+  [1e-9, 'n'],
+];
+
+/** A value with an SI prefix and about four significant digits, e.g. 12.34 µC. */
+export function fmtSI(value: number, unit: string): string {
+  const abs = Math.abs(value);
+  const [scale, prefix] = SI_PREFIXES.find(([s]) => abs >= s) ?? SI_PREFIXES[SI_PREFIXES.length - 1];
+  const x = value / scale;
+  const digits = Math.abs(x) >= 100 ? 1 : Math.abs(x) >= 10 ? 2 : 3;
+  return `${x.toFixed(digits)} ${prefix}${unit}`;
+}
+
+/** A battery-life estimate in the largest sensible unit. */
+export function fmtLife(hours: number): string {
+  if (hours >= 24 * 365) return (hours / (24 * 365)).toFixed(1) + ' years';
+  if (hours >= 24) return (hours / 24).toFixed(1) + ' days';
+  return hours.toFixed(1) + ' h';
+}
+
 export function fmtTime(s: number): string {
   if (s >= 1) return s.toFixed(3) + ' s';
   if (s >= 1e-3) return (s * 1e3).toFixed(2) + ' ms';

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ViewFrame } from '../../lib/protocol';
-  import { client, fit, panBy, setView, ui, zoomAt, zoomBy } from '../../lib/state.svelte';
+  import { beginMeasure, client, dropMarker, extent, fit, panBy, setView, ui, zoomAt, zoomBy, type MarkerPair } from '../../lib/state.svelte';
   import ChannelRow from './ChannelRow.svelte';
   import MarkerOverlay from './MarkerOverlay.svelte';
   import TimelineHeader from './TimelineHeader.svelte';
@@ -88,24 +88,43 @@
     }
   }
 
+  /** Time under the pointer, kept inside the capture. */
+  function timeAt(e: MouseEvent): number {
+    const ext = extent();
+    return Math.min(ext.t1, Math.max(ext.t0, ui.view.t0 + traceX(e) * secondsPerPx()));
+  }
+
+  // A drag either pans the view or, with shift held, stretches a marker pair.
   let drag: { x: number; t0: number; t1: number } | null = null;
+  let measuring: MarkerPair | null = null;
   let dragging = $state(false);
+  /** Last pointer position over the traces, for the M key; null when outside. */
+  let hover: number | null = null;
 
   function onpointerdown(e: PointerEvent) {
-    if (e.button !== 0 || e.shiftKey || traceX(e) < 0) return; // shift-drag is for measuring
-    drag = { x: e.clientX, t0: ui.view.t0, t1: ui.view.t1 };
-    dragging = true;
+    if (e.button !== 0 || traceX(e) < 0) return;
+    if (e.shiftKey) {
+      measuring = beginMeasure(timeAt(e));
+    } else {
+      drag = { x: e.clientX, t0: ui.view.t0, t1: ui.view.t1 };
+      dragging = true;
+    }
     rows?.setPointerCapture(e.pointerId);
   }
   function onpointermove(e: PointerEvent) {
-    if (!drag) return;
-    const dt = (drag.x - e.clientX) * secondsPerPx();
-    if (dt === 0) return;
-    ui.follow = false;
-    setView(drag.t0 + dt, drag.t1 + dt);
+    hover = traceX(e) >= 0 ? timeAt(e) : null;
+    if (measuring) {
+      measuring.b = timeAt(e);
+    } else if (drag) {
+      const dt = (drag.x - e.clientX) * secondsPerPx();
+      if (dt === 0) return;
+      ui.follow = false;
+      setView(drag.t0 + dt, drag.t1 + dt);
+    }
   }
   function onpointerup() {
     drag = null;
+    measuring = null;
     dragging = false;
   }
 
@@ -125,6 +144,10 @@
       case '-':
       case '_':
         zoomBy(3);
+        break;
+      case 'm':
+      case 'M':
+        if ((ui.dev?.captured_s ?? 0) > 0) dropMarker(hover ?? (ui.view.t0 + ui.view.t1) / 2);
         break;
       case 'ArrowLeft':
         panBy(-0.2 * span);
@@ -146,7 +169,7 @@
   <div class="scroll">
     <!-- Mouse navigation; every action also has a key and a toolbar button. -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="rows" class:dragging bind:this={rows} {onwheel} {onpointerdown} {onpointermove} {onpointerup} onpointercancel={onpointerup}>
+    <div class="rows" class:dragging bind:this={rows} {onwheel} {onpointerdown} {onpointermove} {onpointerup} onpointercancel={onpointerup} onpointerleave={() => (hover = null)}>
       {#each ui.channels as channel (channel.id)}
         <ChannelRow {channel} {frame} />
       {/each}

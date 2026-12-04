@@ -1,7 +1,15 @@
-import { decodeView, type HelloMessage, type ServerMessage, type DeviceState, type ViewFrame } from './protocol';
+import {
+  decodeView,
+  type DeviceState,
+  type HelloMessage,
+  type ServerMessage,
+  type StatsResult,
+  type ViewFrame,
+} from './protocol';
 
+/** A request waiting for its reply: a view frame or a JSON result. */
 interface Pending {
-  resolve: (frame: ViewFrame) => void;
+  resolve: (reply: any) => void;
   reject: (err: Error) => void;
 }
 
@@ -64,6 +72,18 @@ export class Client {
     });
   }
 
+  /** Ask for exact measurements over [t0, t1). */
+  requestStats(t0: number, t1: number): Promise<StatsResult> {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error('not connected'));
+    const req = this.nextReq;
+    this.nextReq = (this.nextReq + 1) >>> 0 || 1;
+    return new Promise((resolve, reject) => {
+      this.pending.set(req, { resolve, reject });
+      ws.send(JSON.stringify({ type: 'stats.request', req, t0, t1 }));
+    });
+  }
+
   private onBinary(buf: ArrayBuffer): void {
     const frame = decodeView(buf);
     const p = this.pending.get(frame.req);
@@ -80,6 +100,12 @@ export class Client {
       case 'state':
         this.handlers.onState(msg.state);
         break;
+      case 'stats.result': {
+        const p = this.pending.get(msg.req);
+        this.pending.delete(msg.req);
+        p?.resolve(msg);
+        break;
+      }
       case 'error': {
         const p = msg.req === null ? undefined : this.pending.get(msg.req);
         if (p) {

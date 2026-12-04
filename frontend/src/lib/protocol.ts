@@ -30,6 +30,8 @@ export interface DeviceState {
   captured_s: number;
   /** Length a fixed capture will reach; null for a looping capture. */
   duration_s: number | null;
+  /** Average current over the whole capture so far; null before the first sample. */
+  avg_current_a: number | null;
   buffer: { used: number; cap: number };
 }
 
@@ -53,7 +55,27 @@ export interface ErrorMessage {
   message: string;
 }
 
-export type ServerMessage = HelloMessage | StateMessage | ErrorMessage;
+/** Exact measurements over [t0, t1), the range actually used after rounding to
+ *  samples and clipping to the capture. Values are null when `n` is 0. */
+export interface StatsResult {
+  type: 'stats.result';
+  req: number;
+  t0: number;
+  t1: number;
+  n: number;
+  i_avg: number | null;
+  i_rms: number | null;
+  i_min: number | null;
+  i_max: number | null;
+  /** Coulombs. */
+  charge: number | null;
+  /** Joules. */
+  energy: number | null;
+  p_avg: number | null;
+  p_max: number | null;
+}
+
+export type ServerMessage = HelloMessage | StateMessage | ErrorMessage | StatsResult;
 
 export interface ChannelData {
   kind: 'analog' | 'digital';

@@ -123,6 +123,10 @@ class Session:
             t1 = t0 + span
         return store.view(t0, t1, px, channel_ids)
 
+    def stats(self, t0: float, t1: float) -> dict:
+        """Exact measurements over [t0, t1), for the A1-A2 selection."""
+        return self.store.stats(t0, t1)
+
     def state(self) -> dict:
         store = self.store
         n = len(store)
@@ -134,6 +138,7 @@ class Session:
             **self.device.status(),
             "start_s": store.start / self.fs,
             "captured_s": n / self.fs,
+            "avg_current_a": store.mean_current,
             "duration_s": None if store.loop else store.limit / self.fs,
             "buffer": {"used": round(cap * min(n, room) / room), "cap": cap},
         }

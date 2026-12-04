@@ -28,6 +28,7 @@ from .protocol import CH_CURRENT, CH_GPI0, CH_POWER, CH_VOLTAGE, KIND_ANALOG, KI
 FIRST_REDUCTION = 16
 LEVEL_FACTOR = 4
 TOP_LEVEL_MAX_ENTRIES = 2048  # stop adding levels once one is this small
+_STATS_BLOCK = 1 << 20  # samples read at a time when computing statistics
 
 _ANALOG_REDUCERS = (
     lambda a: a.min(axis=1),
@@ -147,6 +148,7 @@ class SampleStore:
         self._digital = _Pyramid(self.capacity, self.reductions, np.uint8, _DIGITAL_REDUCERS)
 
         self._n = 0  # samples appended since the start of the capture
+        self._sum_i = 0.0  # running total of current, for the whole-capture average
         self._lock = threading.Lock()
 
     def __len__(self) -> int:
@@ -193,6 +195,7 @@ class SampleStore:
             done += k
             with self._lock:
                 self._n = n + done
+                self._sum_i += float(i.sum(dtype=np.float64))
         return total
 
     def finish(self) -> None:
@@ -201,6 +204,53 @@ class SampleStore:
         for pyramid in self._analog.values():
             pyramid.push(np.empty(0, dtype=np.float32), flush=True)
         self._digital.push(np.empty(0, dtype=np.uint8), flush=True)
+
+    @property
+    def mean_current(self) -> float | None:
+        """Average current over everything captured so far (including data a
+        looping capture has since dropped), or None before the first sample."""
+        with self._lock:
+            return self._sum_i / self._n if self._n else None
+
+    def stats(self, t0: float, t1: float) -> dict:
+        """Exact statistics of the samples in [t0, t1).
+
+        Unlike `view`, this reads the raw samples with edges on exact sample
+        boundaries, and accumulates in float64. Times are rounded to the nearest
+        sample and clipped to what is held; the result reports the range used.
+        """
+        n = len(self)
+        start = max(0, n - self.capacity) if self.loop else 0
+        s0 = min(max(round(t0 * self.fs), start), n)
+        s1 = min(max(round(t1 * self.fs), s0), n)
+        count = s1 - s0
+        out = {"t0": s0 / self.fs, "t1": s1 / self.fs, "n": count}
+        if count == 0:
+            keys = ("i_avg", "i_rms", "i_min", "i_max", "charge", "energy", "p_avg", "p_max")
+            return out | dict.fromkeys(keys)
+
+        sum_i = sum_i2 = sum_p = 0.0
+        i_min, i_max, p_max = math.inf, -math.inf, -math.inf
+        for a in range(s0, s1, _STATS_BLOCK):  # bounded temporaries
+            b = min(a + _STATS_BLOCK, s1)
+            i = _ring_read(self._i, a, b)
+            p = _ring_read(self._p, a, b)
+            i64 = i.astype(np.float64)
+            sum_i += float(i64.sum())
+            sum_i2 += float(i64 @ i64)
+            sum_p += float(p.sum(dtype=np.float64))
+            i_min, i_max = min(i_min, float(i.min())), max(i_max, float(i.max()))
+            p_max = max(p_max, float(p.max()))
+        return out | {
+            "i_avg": sum_i / count,
+            "i_rms": math.sqrt(sum_i2 / count),
+            "i_min": i_min,
+            "i_max": i_max,
+            "charge": sum_i / self.fs,  # coulombs
+            "energy": sum_p / self.fs,  # joules
+            "p_avg": sum_p / count,
+            "p_max": p_max,
+        }
 
     def raw(self, a: int, b: int) -> tuple[dict[int, np.ndarray], np.ndarray]:
         """Raw samples at absolute positions [a, b), which must be retained."""

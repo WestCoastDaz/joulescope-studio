@@ -1,40 +1,108 @@
 <script lang="ts">
-  import { DASH, fmtTime } from '../../lib/format';
-  import { ui } from '../../lib/state.svelte';
+  import { DASH, fmtCurrent, fmtLife, fmtPower, fmtSI, fmtTime, fmtTimeAt } from '../../lib/format';
+  import type { StatsResult } from '../../lib/protocol';
+  import { activePair, client, pairRange, ui } from '../../lib/state.svelte';
 
-  // Rows are in place; the values come from the backend in the measurements milestone.
-  const stats = [
-    'Average current',
-    'RMS current',
-    'Min current',
-    'Max current',
-    'Charge',
-    'Energy',
-    'Average power',
-    'Peak power',
-  ];
+  /** Battery capacity used for the life estimate. A setting later. */
+  const BATTERY_AH = 0.22;
+
+  const pair = $derived(activePair());
+  const range = $derived(pairRange(pair));
+
+  // ---- Statistics for the active pair ----
+  // The backend computes these exactly from the raw samples. Dragging a marker
+  // changes the range on every pointer move, so only one request is out at a
+  // time and the newest range waits its turn.
+  let stats = $state.raw<StatsResult | null>(null);
+  let busy = false;
+  let queued: { t0: number; t1: number } | null = null;
+  let lastKey = '';
+
+  function request(t0: number, t1: number) {
+    if (busy) {
+      queued = { t0, t1 };
+      return;
+    }
+    busy = true;
+    client
+      .requestStats(t0, t1)
+      .then((s) => (stats = s))
+      .catch(() => (lastKey = ''))
+      .finally(() => {
+        busy = false;
+        const next = queued;
+        queued = null;
+        if (next) request(next.t0, next.t1);
+      });
+  }
+
+  $effect(() => {
+    const d = ui.dev;
+    if (!range || !ui.connected || !d) {
+      stats = null;
+      lastKey = '';
+      return;
+    }
+    // While a capture runs, a range reaching the live edge gains samples, and a
+    // looping capture can drop samples from its start; both need a refresh.
+    const growing = d.wave && range.t1 > d.captured_s - 0.2 ? d.captured_s : 0;
+    const key = `${range.t0}|${range.t1}|${growing}|${d.start_s}|${d.wave}`;
+    if (key === lastKey) return;
+    lastKey = key;
+    request(range.t0, range.t1);
+  });
+
+  const show = (v: number | null | undefined, fmt: (x: number) => string) => (v == null ? DASH : fmt(v));
+
+  const rows = $derived([
+    { k: 'Average current', v: show(stats?.i_avg, fmtCurrent) },
+    { k: 'RMS current', v: show(stats?.i_rms, fmtCurrent) },
+    { k: 'Min current', v: show(stats?.i_min, fmtCurrent) },
+    { k: 'Max current', v: show(stats?.i_max, fmtCurrent) },
+    { k: 'Charge', v: show(stats?.charge, (x) => fmtSI(x, 'C')) },
+    { k: 'Energy', v: show(stats?.energy, (x) => fmtSI(x, 'J')) },
+    { k: 'Average power', v: show(stats?.p_avg, fmtPower) },
+    { k: 'Peak power', v: show(stats?.p_max, fmtPower) },
+  ]);
+
+  // Capacity divided by the average current over the whole capture, in hours.
+  const life = $derived.by(() => {
+    const avg = ui.dev?.avg_current_a;
+    return avg != null && avg > 0 ? fmtLife(BATTERY_AH / avg) : DASH;
+  });
 </script>
 
-<div class="card">
-  <div class="head">
-    <span class="badge">A1 → A2</span>
-    <span class="dt mono">{fmtTime(ui.markers.b - ui.markers.a)}</span>
+{#if pair && range}
+  <div class="card">
+    <div class="head">
+      <span class="badge">{pair.label}1 → {pair.label}2</span>
+      <span class="dt mono">{fmtTime(range.t1 - range.t0)}</span>
+    </div>
+    <div class="window mono">
+      {fmtTimeAt(range.t0, range.t1 - range.t0 || 1)} s → {fmtTimeAt(range.t1, range.t1 - range.t0 || 1)} s
+    </div>
   </div>
-  <div class="window mono">{ui.markers.a.toFixed(4)} s → {ui.markers.b.toFixed(4)} s</div>
-</div>
+{:else}
+  <div class="hint">
+    <div class="strong">{pair ? `${pair.label}1 placed` : 'No markers'}</div>
+    <div class="note">
+      {pair ? 'Press M again to place the second marker.' : 'Shift-drag on the timeline to measure a range, or press M to drop markers.'}
+    </div>
+  </div>
+{/if}
 
 <div class="stats">
-  {#each stats as k (k)}
+  {#each rows as st (st.k)}
     <div class="stat">
-      <span class="k">{k}</span>
-      <span class="v mono">{DASH}</span>
+      <span class="k">{st.k}</span>
+      <span class="v mono">{st.v}</span>
     </div>
   {/each}
 </div>
 
 <div class="card life">
-  <div class="k">Battery life, 220 mAh at the full-capture average</div>
-  <div class="big mono">{DASH}</div>
+  <div class="k">Battery life, {BATTERY_AH * 1000} mAh at the full-capture average</div>
+  <div class="big mono">{life}</div>
 </div>
 
 <style>
@@ -64,6 +132,20 @@
     font-size: 11px;
     color: var(--muted);
     margin-top: 6px;
+  }
+  .hint {
+    padding: 16px;
+    border-radius: var(--radius);
+    border: 1px dashed #3a3f46;
+    text-align: center;
+  }
+  .strong {
+    font-weight: 600;
+  }
+  .note {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 4px;
   }
   .stats {
     margin-top: 12px;

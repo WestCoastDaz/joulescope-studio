@@ -99,6 +99,15 @@ async def _handle(conn: Connection, session: Session, text: str | None) -> None:
             view = await asyncio.to_thread(session.view, t0, t1, px, channels, live)
             await conn.send_bytes(pack_view(req, view))
 
+        elif kind == "stats.request":
+            t0, t1 = msg.get("t0"), msg.get("t1")
+            if not _is_int(req) or not 0 <= req < 2**32:
+                raise BadRequest("req must be an unsigned 32-bit integer")
+            if not _is_number(t0) or not _is_number(t1) or t1 < t0:
+                raise BadRequest("t0 and t1 must be finite numbers with t1 >= t0")
+            stats = await asyncio.to_thread(session.stats, float(t0), float(t1))
+            await conn.send_json({"type": "stats.result", "req": req, **stats})
+
         elif kind == "capture.start":
             duration = msg.get("duration_s")  # null means a looping capture
             if duration is not None:

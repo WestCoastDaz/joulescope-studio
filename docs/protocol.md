@@ -40,6 +40,7 @@ Channel ids: 0 current, 1 voltage, 2 power, 3–6 GPI0–3.
   "start_s": 0.0,
   "captured_s": 10.0,
   "duration_s": 10.0,
+  "avg_current_a": 0.000101,
   "buffer": { "used": 162000000, "cap": 162000000 }
 }
 ```
@@ -50,6 +51,7 @@ This object is the `state` field of `hello`. It is also pushed as `{"type": "sta
 - `captured_s` is the time of the newest sample, counted from the start of the capture.
 - `start_s` is the oldest time still held. It is 0 except in a looping capture that has run longer than its window, where only `[start_s, captured_s]` can be viewed.
 - `duration_s` is the length a fixed capture will reach, or null for a looping capture.
+- `avg_current_a` is the average current over the whole capture so far (including data a looping capture has dropped), or null before the first sample. The battery-life estimate uses it.
 - `buffer` is the memory used and reserved, in bytes, including the pyramid.
 
 **`capture.start`** (client → server)
@@ -78,6 +80,26 @@ Stops the running capture and keeps what was captured. It does nothing if no cap
 
 `live` is optional. When it is true only the span `t1 − t0` is used: the backend places the window so it ends at the newest sample (or starts at the oldest held sample until the capture is longer than the span), and the frame's `t0`/`t1` say where it landed. The client follows a running capture by sending a live request on each animation frame, one at a time.
 
+**`stats.request`** (client → server) and **`stats.result`** (server → client)
+
+```json
+{ "type": "stats.request", "req": 8, "t0": 4.2, "t1": 4.213 }
+```
+
+```json
+{
+  "type": "stats.result", "req": 8, "t0": 4.2, "t1": 4.213, "n": 13000,
+  "i_avg": 0.0069, "i_rms": 0.0083, "i_min": 0.0000065, "i_max": 0.0126,
+  "charge": 0.0000892, "energy": 0.000286, "p_avg": 0.022, "p_max": 0.0402
+}
+```
+
+Exact measurements over `[t0, t1)`, with `t1 ≥ t0`. They are computed from the raw samples, not from the pyramid.
+
+- The times are rounded to the nearest sample and clipped to what is held. The reply's `t0`, `t1` and `n` (sample count) say what was used.
+- Units are SI: amperes, coulombs (`charge`), joules (`energy`) and watts.
+- When no samples fall in the range, `n` is 0 and the eight values are null.
+
 **`error`** (server → client)
 
 ```json
@@ -90,7 +112,6 @@ Codes: `bad_request`, `unknown_type`, `busy`. `req` is null when the request cou
 
 | Type | Direction | Milestone |
 |---|---|---|
-| `stats.request {req, t0, t1}` → `stats.result` | C→S / S→C | 4 |
 | `meter.start`, `meter.stop` → `meter {i, v, p, charge, energy}` at 2 Hz | C→S / S→C | 5 |
 | `power.set {on}`, `fuse.reset` | C→S | 5 |
 | `trigger.set {conditions[], combine, pre_s, mode}` | C→S | 6 |

@@ -6,6 +6,15 @@ import { Client } from './ws';
 
 export type PanelTab = 'meas' | 'markers' | 'trig';
 
+/** A pair of timing markers, shown as e.g. A1 and A2. `b` is null while only
+ *  the first marker has been placed. Either marker may be the earlier one. */
+export interface MarkerPair {
+  id: number;
+  label: string;
+  a: number;
+  b: number | null;
+}
+
 export interface TriggerCard {
   id: number;
   source: string;
@@ -48,8 +57,10 @@ export const ui = $state({
   view: { t0: 0, t1: LIVE_SPAN_S },
   /** While a capture runs: keep the view pinned to the newest data. */
   follow: true,
-  // The mockup's marker pair; dragging comes with the markers milestone.
-  markers: { a: 4.2, b: 4.213 },
+  /** Timing marker pairs. The active one drives the Measurements panel. */
+  pairs: [] as MarkerPair[],
+  activePair: null as number | null,
+  nextPairId: 1,
 
   /** Capture length in seconds chosen in the top bar; 0 means looping. */
   duration: 10,
@@ -90,6 +101,7 @@ export const client = new Client({
 // ---- Capture control ----
 
 export function startCapture(): void {
+  clearPairs(); // marker times belong to the capture being replaced
   ui.follow = true;
   ui.view = { t0: 0, t1: LIVE_SPAN_S };
   client.send({ type: 'capture.start', duration_s: ui.duration || null });
@@ -165,17 +177,84 @@ export function fit(): void {
   showAll();
 }
 
-/** Frame the A1-A2 pair with some margin on each side. */
+/** Frame the active marker pair with some margin on each side. */
 export function zoomToMarkers(): void {
-  const { a, b } = ui.markers;
-  const half = (Math.abs(b - a) * 1.6) / 2 || minSpan();
+  const r = pairRange(activePair());
+  if (!r) return;
+  const half = ((r.t1 - r.t0) * 1.6) / 2 || minSpan();
   ui.follow = false;
-  setView((a + b) / 2 - half, (a + b) / 2 + half);
+  setView((r.t0 + r.t1) / 2 - half, (r.t0 + r.t1) / 2 + half);
 }
 
 /** Return to following the newest data of a running capture. */
 export function followLive(): void {
   ui.follow = true;
+}
+
+// ---- Timing markers ----
+
+export function activePair(): MarkerPair | undefined {
+  return ui.pairs.find((p) => p.id === ui.activePair);
+}
+
+/** The pair's two times in order, or null if it is missing or incomplete. */
+export function pairRange(pair: MarkerPair | undefined): { t0: number; t1: number } | null {
+  if (!pair || pair.b === null) return null;
+  return { t0: Math.min(pair.a, pair.b), t1: Math.max(pair.a, pair.b) };
+}
+
+function addPair(a: number, b: number | null): MarkerPair {
+  // Labels run A, B, C ... and start over once every pair has been removed.
+  const used = new Set(ui.pairs.map((p) => p.label));
+  let n = 0;
+  while (used.has(pairLabel(n))) n++;
+  const id = ui.nextPairId++;
+  ui.pairs.push({ id, label: pairLabel(n), a, b });
+  ui.activePair = id;
+  return ui.pairs[ui.pairs.length - 1];
+}
+
+function pairLabel(n: number): string {
+  const letter = String.fromCharCode(65 + (n % 26));
+  return n < 26 ? letter : letter + Math.floor(n / 26);
+}
+
+/** Add a pair across the middle of the view (the panel's "Add marker pair"). */
+export function addPairInView(): void {
+  const { t0, t1 } = ui.view;
+  addPair(t0 + 0.4 * (t1 - t0), t0 + 0.6 * (t1 - t0));
+}
+
+/** Shift-drag: put the active pair's first marker at `t` (making a pair if there
+ *  is none) and return it so the drag can move the second marker. */
+export function beginMeasure(t: number): MarkerPair {
+  const pair = activePair();
+  if (!pair) return addPair(t, t);
+  pair.a = t;
+  pair.b = t;
+  return pair;
+}
+
+/** The M key: the first press places a new pair's first marker, the next press
+ *  places its second. */
+export function dropMarker(t: number): void {
+  const last = ui.pairs[ui.pairs.length - 1];
+  if (last && last.b === null) {
+    last.b = t;
+    ui.activePair = last.id;
+  } else {
+    addPair(t, null);
+  }
+}
+
+export function removePair(id: number): void {
+  ui.pairs = ui.pairs.filter((p) => p.id !== id);
+  if (ui.activePair === id) ui.activePair = ui.pairs[ui.pairs.length - 1]?.id ?? null;
+}
+
+export function clearPairs(): void {
+  ui.pairs = [];
+  ui.activePair = null;
 }
 
 // ---- Triggers (local only) ----

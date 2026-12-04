@@ -1,8 +1,10 @@
 <script lang="ts">
   import { fmtTime } from '../../lib/format';
-  import { fit, followLive, panBy, ui, zoomBy, zoomToMarkers } from '../../lib/state.svelte';
+  import { activePair, fit, followLive, pairRange, panBy, ui, zoomBy, zoomToMarkers } from '../../lib/state.svelte';
 
   const span = $derived(ui.view.t1 - ui.view.t0);
+  const pair = $derived(activePair());
+  const label = $derived(pair?.label ?? 'A');
   const parked = $derived((ui.dev?.wave ?? false) && !ui.follow);
 </script>
 
@@ -16,7 +18,7 @@
     <button type="button" class="icon small" aria-label="Pan left" onclick={() => panBy(-0.4 * span)}>‹</button>
     <button type="button" class="icon small" aria-label="Pan right" onclick={() => panBy(0.4 * span)}>›</button>
   </div>
-  <button type="button" class="to-sel" onclick={zoomToMarkers}>Zoom to A1–A2</button>
+  <button type="button" class="to-sel" disabled={!pairRange(pair)} onclick={zoomToMarkers}>Zoom to {label}1–{label}2</button>
   {#if parked}
     <!-- Shown when the user has navigated away from a running capture. -->
     <button type="button" class="to-sel live" onclick={followLive}>Jump to live</button>
@@ -71,6 +73,10 @@
     color: var(--text);
     border: 1px solid var(--border-2);
     font-size: 12px;
+  }
+  .to-sel:disabled {
+    color: var(--dim);
+    cursor: default;
   }
   .to-sel.live {
     border-color: var(--marker);
