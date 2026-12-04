@@ -13,7 +13,7 @@ FS = 100_000
 @pytest.fixture(scope="module")
 def client():
     sim = SimDevice(sample_rate=FS)
-    session = Session(sim, capacity_s=2.0)
+    session = Session(sim)
     session.prefill(sim, 2.0)
     return TestClient(create_app(session))
 
@@ -30,8 +30,8 @@ def test_hello(client):
     assert len(hello["channels"]) == 7
     state = hello["state"]
     assert state["captured_s"] == 2.0
-    assert state["buffer"] == {"used": 2 * FS * 13, "cap": 2 * FS * 13}
-    assert state["duration_s"] == 2.0
+    assert state["start_s"] == 0.0 and state["duration_s"] == 2.0
+    assert state["buffer"]["used"] == state["buffer"]["cap"] > 2 * FS * 13
     assert state["power"] is True and state["fuse"]["tripped"] is False
     assert state["wave"] is False and state["range"] == "auto"
 

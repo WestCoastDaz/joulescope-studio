@@ -12,7 +12,7 @@
 
 <footer>
   <span>{statusLine}</span>
-  <span>Captured {ui.dev ? ui.dev.captured_s.toFixed(3) + ' s' : DASH}</span>
+  <span>Captured {ui.dev ? (ui.dev.captured_s - ui.dev.start_s).toFixed(3) + ' s' : DASH}</span>
   <span>Buffer {ui.dev ? `${fmtBytes(ui.dev.buffer.used)} / ${fmtBytes(ui.dev.buffer.cap)}` : DASH}</span>
   <span>Range {ui.dev?.range ?? DASH}</span>
   <span>Supply {DASH}</span>

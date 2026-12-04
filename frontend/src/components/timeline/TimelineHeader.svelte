@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { rulerTicks } from '../../lib/format';
+  import { fmtTimeAt, rulerTicks } from '../../lib/format';
   import type { ViewFrame } from '../../lib/protocol';
-  import { client, ui } from '../../lib/state.svelte';
+  import { centerOn, client, extent, ui } from '../../lib/state.svelte';
   import TraceCanvas from './TraceCanvas.svelte';
 
   // Range label, overview strip (whole capture, current only, with a box marking
@@ -13,34 +13,43 @@
   const t1 = $derived(ui.view.t1);
   const running = $derived(ui.dev?.wave ?? false);
   const captured = $derived(ui.dev?.captured_s ?? 0);
-  // While capturing, the strip spans the full planned duration and fills from the left.
-  const total = $derived(running ? (ui.dev?.duration_s ?? 0) : captured);
+  // The strip spans everything the view can reach. While a fixed-length capture
+  // runs that is its full planned duration, so the strip fills from the left.
+  const ext = $derived(extent());
+  const total = $derived(ext.t1 - ext.t0);
   const pct = (t: number) => ((t - t0) / (t1 - t0)) * 100;
   const ticks = $derived(rulerTicks(t0, t1));
+
+  // The viewport box, clipped to the strip.
+  const box = $derived.by(() => {
+    const left = Math.max(0, (t0 - ext.t0) / total);
+    const right = Math.min(1, (t1 - ext.t0) / total);
+    return { left: left * 100, width: Math.max(0, right - left) * 100 };
+  });
 
   let stripW = $state(0);
   let overview = $state.raw<ViewFrame | null>(null);
 
-  const LIVE_REFRESH_MS = 500;
+  const LIVE_REFRESH_MS = 100;
   let liveBusy = false;
   let liveLast = 0;
 
   $effect(() => {
-    if (!ui.connected || stripW <= 0 || captured <= 0 || total <= 0) {
+    if (!ui.connected || stripW <= 0 || captured <= 0) {
       overview = null;
       return;
     }
     const px = Math.round(stripW * (window.devicePixelRatio || 1));
+    const { t0: from, t1: to } = ext;
 
     if (running) {
-      // `captured` changes 20 times a second; redrawing the whole capture that
-      // often is wasted work, so refresh at a slower, fixed pace.
+      // `captured` changes 20 times a second; refresh at a steadier, slower pace.
       const now = performance.now();
       if (liveBusy || now - liveLast < LIVE_REFRESH_MS) return;
       liveBusy = true;
       liveLast = now;
       client
-        .requestView(0, total, px, [CURRENT])
+        .requestView(from, to, px, [CURRENT])
         .then((f) => ui.dev?.wave && (overview = f))
         .catch(() => {})
         .finally(() => (liveBusy = false));
@@ -50,25 +59,47 @@
     // Stopped: the overview only reloads when the capture or the width changes.
     let stale = false;
     client
-      .requestView(0, total, px, [CURRENT])
+      .requestView(from, to, px, [CURRENT])
       .then((f) => !stale && (overview = f))
       .catch(() => {});
     return () => {
       stale = true;
     };
   });
+
+  // Click or drag in the overview to move the view there.
+  let strip = $state<HTMLDivElement>();
+  let moving = false;
+
+  function jump(e: PointerEvent) {
+    const r = strip!.getBoundingClientRect();
+    centerOn(ext.t0 + ((e.clientX - r.left) / r.width) * total);
+  }
+  function onpointerdown(e: PointerEvent) {
+    if (e.button !== 0 || captured <= 0) return;
+    moving = true;
+    strip!.setPointerCapture(e.pointerId);
+    jump(e);
+  }
+  function onpointermove(e: PointerEvent) {
+    if (moving) jump(e);
+  }
+  function onpointerup() {
+    moving = false;
+  }
 </script>
 
 <div class="header">
-  <div class="range">{t0.toFixed(4)} – {t1.toFixed(4)} s</div>
+  <div class="range">{fmtTimeAt(t0, t1 - t0)} – {fmtTimeAt(t1, t1 - t0)} s</div>
   <div class="strip" bind:clientWidth={stripW}>
-    <div class="overview">
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="overview" bind:this={strip} {onpointerdown} {onpointermove} {onpointerup} onpointercancel={onpointerup}>
       <div class="trace">
-        <TraceCanvas frame={overview} channelId={CURRENT} t0={0} t1={total} lo={0} hi={0.0135} color="#f5a524" fillAlpha={0.35} lineWidth={1} pad={0} />
+        <TraceCanvas frame={overview} channelId={CURRENT} t0={ext.t0} t1={ext.t1} lo={0} hi={0.0135} color="#f5a524" fillAlpha={0.35} lineWidth={1} pad={0} />
       </div>
       <div class="caption">Overview</div>
-      {#if captured > 0 && total > 0}
-        <div class="viewport" style:left="{(t0 / total) * 100}%" style:width="{((t1 - t0) / total) * 100}%"></div>
+      {#if captured > 0}
+        <div class="viewport" style:left="{box.left}%" style:width="{box.width}%"></div>
       {/if}
     </div>
     {#each ticks as tk (tk.t)}
@@ -94,6 +125,7 @@
     border-right: 1px solid var(--border);
     font-size: 12px;
     color: var(--muted);
+    white-space: nowrap;
   }
   .strip {
     flex: 1;
@@ -107,6 +139,8 @@
     top: 0;
     height: 22px;
     border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    touch-action: none;
   }
   .trace {
     position: absolute;
@@ -118,6 +152,7 @@
     left: 10px;
     font-size: 11px;
     color: var(--muted);
+    pointer-events: none;
   }
   .viewport {
     position: absolute;
@@ -128,6 +163,7 @@
     border: 1px solid var(--marker-hi);
     background: rgba(127, 179, 255, 0.18);
     box-sizing: border-box;
+    pointer-events: none;
   }
   .tick {
     position: absolute;
@@ -139,5 +175,6 @@
     color: var(--muted);
     line-height: 30px;
     white-space: nowrap;
+    pointer-events: none;
   }
 </style>

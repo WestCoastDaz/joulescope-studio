@@ -1,63 +1,64 @@
 <script lang="ts">
   import type { ViewFrame } from '../../lib/protocol';
-  import { client, LIVE_SPAN_S, ui } from '../../lib/state.svelte';
+  import { client, fit, panBy, setView, ui, zoomAt, zoomBy } from '../../lib/state.svelte';
   import ChannelRow from './ChannelRow.svelte';
   import MarkerOverlay from './MarkerOverlay.svelte';
   import TimelineHeader from './TimelineHeader.svelte';
   import TimelineToolbar from './TimelineToolbar.svelte';
 
+  const LABEL_W = 184; // matches --label-w in theme.css
+
   let traceW = $state(0);
   let frame = $state.raw<ViewFrame | null>(null);
+  let rows = $state<HTMLDivElement>();
 
   const running = $derived(ui.dev?.wave ?? false);
   const captured = $derived(ui.dev?.captured_s ?? 0);
   // One bin per device pixel of trace width.
   const px = $derived(Math.round(traceW * (window.devicePixelRatio || 1)));
 
-  // Stopped: one request for every channel whenever the view or the size changes.
+  // ---- Data ----
+  // A single loop asks the backend for the current view, one request at a time.
+  // While a request is out, the canvases keep drawing the previous frame mapped
+  // onto the new view, so panning and zooming respond immediately and sharpen
+  // a moment later.
   $effect(() => {
-    if (!ui.connected || running || px <= 0 || ui.channels.length === 0) return;
-    if (captured <= 0) {
-      frame = null;
-      return;
-    }
-    let stale = false;
-    client
-      .requestView(
-        ui.view.t0,
-        ui.view.t1,
-        px,
-        ui.channels.map((c) => c.id),
-      )
-      .then((f) => !stale && (frame = f))
-      .catch(() => {});
-    return () => {
-      stale = true;
-    };
-  });
-
-  // Capturing: ask for the newest window on every animation frame, one request
-  // at a time. The backend decides where the window sits, so the view is taken
-  // from the reply and the trace and ruler always move together.
-  $effect(() => {
-    if (!ui.connected || !running || px <= 0 || ui.channels.length === 0) return;
+    if (!ui.connected || px <= 0 || ui.channels.length === 0) return;
     const ids = ui.channels.map((c) => c.id);
     const width = px;
     let alive = true;
     let busy = false;
+    let lastKey = '';
     let raf = 0;
+
     const tick = () => {
       raf = requestAnimationFrame(tick);
       if (busy) return;
+      const d = ui.dev;
+      if (!d || d.captured_s <= 0) {
+        if (frame) frame = null;
+        lastKey = '';
+        return;
+      }
+      const { t0, t1 } = ui.view;
+      const span = t1 - t0;
+      // Following a running capture: the backend puts the window at the newest
+      // sample and we adopt where it landed, so trace and ruler move together.
+      const live = d.wave && ui.follow;
+      const key = `${t0}|${t1}|${d.start_s}|${d.captured_s}`;
+      if (!live && key === lastKey) return; // nothing changed since the last frame
+      lastKey = key;
       busy = true;
       client
-        .requestView(0, LIVE_SPAN_S, width, ids, true)
+        .requestView(live ? 0 : t0, live ? span : t1, width, ids, live)
         .then((f) => {
           if (!alive) return;
           frame = f;
-          ui.view = { t0: f.t0, t1: f.t1 };
+          // Skip the view update if the user zoomed or left follow mode meanwhile.
+          const sameSpan = Math.abs(ui.view.t1 - ui.view.t0 - span) <= span * 1e-9;
+          if (live && ui.follow && sameSpan) ui.view = { t0: f.t1 - span, t1: f.t1 };
         })
-        .catch(() => {})
+        .catch(() => (lastKey = ''))
         .finally(() => (busy = false));
     };
     raf = requestAnimationFrame(tick);
@@ -66,12 +67,86 @@
       cancelAnimationFrame(raf);
     };
   });
+
+  // ---- Navigation ----
+  /** Pointer position in CSS pixels from the left edge of the trace area. */
+  function traceX(e: MouseEvent): number {
+    return e.clientX - (rows?.getBoundingClientRect().left ?? 0) - LABEL_W;
+  }
+  const secondsPerPx = () => (ui.view.t1 - ui.view.t0) / Math.max(1, traceW);
+
+  function onwheel(e: WheelEvent) {
+    const x = traceX(e);
+    if (x < 0) return; // over the labels: let the channel list scroll
+    e.preventDefault();
+    const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+      panBy(e.deltaX * unit * secondsPerPx()); // sideways scroll pans
+    } else {
+      const factor = Math.min(4, Math.max(0.25, Math.exp(e.deltaY * unit * 0.002)));
+      zoomAt(ui.view.t0 + x * secondsPerPx(), factor);
+    }
+  }
+
+  let drag: { x: number; t0: number; t1: number } | null = null;
+  let dragging = $state(false);
+
+  function onpointerdown(e: PointerEvent) {
+    if (e.button !== 0 || e.shiftKey || traceX(e) < 0) return; // shift-drag is for measuring
+    drag = { x: e.clientX, t0: ui.view.t0, t1: ui.view.t1 };
+    dragging = true;
+    rows?.setPointerCapture(e.pointerId);
+  }
+  function onpointermove(e: PointerEvent) {
+    if (!drag) return;
+    const dt = (drag.x - e.clientX) * secondsPerPx();
+    if (dt === 0) return;
+    ui.follow = false;
+    setView(drag.t0 + dt, drag.t1 + dt);
+  }
+  function onpointerup() {
+    drag = null;
+    dragging = false;
+  }
+
+  function onkeydown(e: KeyboardEvent) {
+    const el = e.target as HTMLElement | null;
+    if (e.ctrlKey || e.metaKey || e.altKey || el?.closest('input, select, textarea')) return;
+    const span = ui.view.t1 - ui.view.t0;
+    switch (e.key) {
+      case 'f':
+      case 'F':
+        fit();
+        break;
+      case '+':
+      case '=':
+        zoomBy(1 / 3);
+        break;
+      case '-':
+      case '_':
+        zoomBy(3);
+        break;
+      case 'ArrowLeft':
+        panBy(-0.2 * span);
+        break;
+      case 'ArrowRight':
+        panBy(0.2 * span);
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+  }
 </script>
+
+<svelte:window {onkeydown} />
 
 <main>
   <TimelineHeader />
   <div class="scroll">
-    <div class="rows">
+    <!-- Mouse navigation; every action also has a key and a toolbar button. -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="rows" class:dragging bind:this={rows} {onwheel} {onpointerdown} {onpointermove} {onpointerup} onpointercancel={onpointerup}>
       {#each ui.channels as channel (channel.id)}
         <ChannelRow {channel} {frame} />
       {/each}
@@ -100,6 +175,12 @@
   .rows {
     position: relative;
     min-height: 100%;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+  .rows.dragging {
+    cursor: grabbing;
   }
   .empty {
     position: absolute;

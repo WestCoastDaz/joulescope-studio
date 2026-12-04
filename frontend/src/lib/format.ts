@@ -32,6 +32,12 @@ export function fmtSampleRate(hz: number): string {
   return hz + ' S/s';
 }
 
+/** A time with enough decimals to tell the two ends of a `span`-wide window apart. */
+export function fmtTimeAt(t: number, span: number): string {
+  const dec = Math.min(7, Math.max(3, Math.ceil(-Math.log10(span)) + 2));
+  return t.toFixed(dec);
+}
+
 export interface Tick {
   t: number;
   label: string;

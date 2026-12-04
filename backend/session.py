@@ -5,61 +5,12 @@ from __future__ import annotations
 import queue
 import threading
 
-import numpy as np
-
 from .device import Device, SampleChunk
-from .envelope import compute_view
-from .protocol import CH_CURRENT, CH_POWER, CH_VOLTAGE, PROTOCOL_VERSION, View, channel_table
+from .protocol import PROTOCOL_VERSION, View, channel_table
+from .pyramid import SampleStore
 from .sim import SimDevice
 
-BYTES_PER_SAMPLE = 4 + 4 + 4 + 1  # i, v, p as float32 and gpi as uint8
-
-
-class CaptureBuffer:
-    """Fixed-capacity sample store. One writer appends; readers take snapshots.
-
-    Samples below the committed length are never rewritten, so a snapshot's
-    array views stay valid without holding the lock.
-    """
-
-    def __init__(self, capacity: int):
-        self.capacity = capacity
-        self._i = np.empty(capacity, dtype=np.float32)
-        self._v = np.empty(capacity, dtype=np.float32)
-        self._p = np.empty(capacity, dtype=np.float32)
-        self._gpi = np.empty(capacity, dtype=np.uint8)
-        self._n = 0
-        self._lock = threading.Lock()
-
-    def __len__(self) -> int:
-        with self._lock:
-            return self._n
-
-    @property
-    def full(self) -> bool:
-        return len(self) >= self.capacity
-
-    def append(self, chunk: SampleChunk) -> int:
-        """Append as much of `chunk` as fits. Returns the number of samples stored."""
-        with self._lock:
-            start = self._n
-        if chunk.sample_id != start:
-            raise ValueError(f"expected sample {start}, got {chunk.sample_id}")
-        k = min(len(chunk), self.capacity - start)
-        end = start + k
-        self._i[start:end] = chunk.i[:k]
-        self._v[start:end] = chunk.v[:k]
-        # Power is computed per sample here, before any decimation.
-        np.multiply(chunk.i[:k], chunk.v[:k], out=self._p[start:end])
-        self._gpi[start:end] = chunk.gpi[:k]
-        with self._lock:
-            self._n = end
-        return k
-
-    def snapshot(self) -> tuple[dict[int, np.ndarray], np.ndarray]:
-        n = len(self)
-        analog = {CH_CURRENT: self._i[:n], CH_VOLTAGE: self._v[:n], CH_POWER: self._p[:n]}
-        return analog, self._gpi[:n]
+LOOP_WINDOW_S = 60.0  # how much a looping capture retains
 
 
 class Session:
@@ -70,14 +21,14 @@ class Session:
 
     Threads during a capture:
       device thread   -> puts chunks on a queue (and nothing else)
-      capture thread  -> moves chunks from the queue into the buffer
-      request threads -> read snapshots of the buffer
+      capture thread  -> moves chunks from the queue into the store
+      request threads -> read from the store
     """
 
     def __init__(self, device: Device, capacity_s: float = 10.0):
         self.device = device
         self.fs = device.info.sample_rate
-        self.buffer = CaptureBuffer(round(capacity_s * self.fs))
+        self.store = SampleStore(self.fs, round(capacity_s * self.fs))  # empty until a capture starts
         self.channels = channel_table(device.info.gpi_labels)
 
         self._control = threading.Lock()  # serialises start_capture / stop_capture
@@ -95,23 +46,28 @@ class Session:
         """Changes whenever a capture starts or ends, so connections know to push `state`."""
         return self._version
 
-    def start_capture(self, duration_s: float) -> bool:
-        """Begin a new capture of `duration_s`, replacing the previous one.
+    def start_capture(self, duration_s: float | None) -> bool:
+        """Begin a new capture, replacing the previous one. With a duration it
+        stops by itself at that length; with None it loops, keeping the most
+        recent LOOP_WINDOW_S seconds until stopped.
         Returns False if a capture is already running."""
         with self._control:
             if self._running:
                 return False
             if self._consumer is not None:
                 self._consumer.join()  # finished already; just reap it
-            buffer = CaptureBuffer(round(duration_s * self.fs))
+            if duration_s is None:
+                store = SampleStore(self.fs, round(LOOP_WINDOW_S * self.fs), loop=True)
+            else:
+                store = SampleStore(self.fs, round(duration_s * self.fs))
             chunks: queue.Queue[SampleChunk] = queue.Queue()
             stop = threading.Event()
-            self.buffer = buffer
+            self.store = store
             self._stop = stop
             self._running = True
             self._version += 1
             self._consumer = threading.Thread(
-                target=self._consume, args=(buffer, chunks, stop), name="capture", daemon=True
+                target=self._consume, args=(store, chunks, stop), name="capture", daemon=True
             )
             self._consumer.start()
             self.device.start(chunks.put)
@@ -129,7 +85,7 @@ class Session:
             self._stop.set()
             consumer.join()
 
-    def _consume(self, buffer: CaptureBuffer, chunks: queue.Queue, stop: threading.Event) -> None:
+    def _consume(self, store: SampleStore, chunks: queue.Queue, stop: threading.Event) -> None:
         try:
             while True:
                 try:
@@ -138,42 +94,48 @@ class Session:
                     if stop.is_set():
                         return
                     continue
-                buffer.append(chunk)
-                if buffer.full:  # the requested duration has been captured
+                store.append(chunk)
+                if store.full:  # the requested duration has been captured
                     self.device.stop()
                     return
         finally:
+            store.finish()
             self._running = False
             self._version += 1
 
     def prefill(self, sim: SimDevice, duration_s: float) -> None:
         """Load a finished capture straight from the simulator's signal model."""
-        total = min(round(duration_s * self.fs), self.buffer.capacity)
-        done = len(self.buffer)
-        while done < total:
-            done += self.buffer.append(sim.generate(done, min(self.fs, total - done)))
+        store = SampleStore(self.fs, round(duration_s * self.fs))
+        done = 0
+        while not store.full:
+            done += store.append(sim.generate(done, self.fs))
+        store.finish()
+        self.store = store
 
     def view(self, t0: float, t1: float, px: int, channel_ids: list[int], live: bool = False) -> View:
         """Envelopes for [t0, t1). With `live`, only the span is used: the window
-        is placed so it ends at the newest sample (or starts at 0 until the
-        capture is longer than the span)."""
-        analog, gpi = self.buffer.snapshot()
+        is placed so it ends at the newest sample (or starts at the oldest
+        retained sample until the capture is longer than the span)."""
+        store = self.store
         if live:
             span = t1 - t0
-            t0 = max(0.0, len(gpi) / self.fs - span)
+            t0 = max(store.start / self.fs, len(store) / self.fs - span)
             t1 = t0 + span
-        return compute_view(analog, gpi, self.fs, t0, t1, px, channel_ids)
+        return store.view(t0, t1, px, channel_ids)
 
     def state(self) -> dict:
-        buffer = self.buffer
-        n = len(buffer)
+        store = self.store
+        n = len(store)
+        cap = store.nbytes
+        room = store.capacity if store.loop else store.limit  # samples it can hold
         return {
             "wave": self._running,
             "meter": False,
             **self.device.status(),
+            "start_s": store.start / self.fs,
             "captured_s": n / self.fs,
-            "duration_s": buffer.capacity / self.fs,
-            "buffer": {"used": n * BYTES_PER_SAMPLE, "cap": buffer.capacity * BYTES_PER_SAMPLE},
+            "duration_s": None if store.loop else store.limit / self.fs,
+            "buffer": {"used": round(cap * min(n, room) / room), "cap": cap},
         }
 
     def hello(self) -> dict:

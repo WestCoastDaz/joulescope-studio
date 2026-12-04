@@ -1,22 +1,27 @@
 <script lang="ts">
   import { fmtTime } from '../../lib/format';
-  import { ui } from '../../lib/state.svelte';
+  import { fit, followLive, panBy, ui, zoomBy, zoomToMarkers } from '../../lib/state.svelte';
 
-  // Navigation buttons are laid out but not wired until the timeline engine milestone.
+  const span = $derived(ui.view.t1 - ui.view.t0);
+  const parked = $derived((ui.dev?.wave ?? false) && !ui.follow);
 </script>
 
 <div class="toolbar">
   <div class="group">
-    <button type="button" class="icon" aria-label="Zoom out">−</button>
-    <button type="button" class="fit">Fit</button>
-    <button type="button" class="icon" aria-label="Zoom in">+</button>
+    <button type="button" class="icon" aria-label="Zoom out" onclick={() => zoomBy(3)}>−</button>
+    <button type="button" class="fit" onclick={fit}>Fit</button>
+    <button type="button" class="icon" aria-label="Zoom in" onclick={() => zoomBy(1 / 3)}>+</button>
   </div>
   <div class="group">
-    <button type="button" class="icon small" aria-label="Pan left">‹</button>
-    <button type="button" class="icon small" aria-label="Pan right">›</button>
+    <button type="button" class="icon small" aria-label="Pan left" onclick={() => panBy(-0.4 * span)}>‹</button>
+    <button type="button" class="icon small" aria-label="Pan right" onclick={() => panBy(0.4 * span)}>›</button>
   </div>
-  <button type="button" class="to-sel">Zoom to A1–A2</button>
-  <span class="span mono">{fmtTime(ui.view.t1 - ui.view.t0)} / view</span>
+  <button type="button" class="to-sel" onclick={zoomToMarkers}>Zoom to A1–A2</button>
+  {#if parked}
+    <!-- Shown when the user has navigated away from a running capture. -->
+    <button type="button" class="to-sel live" onclick={followLive}>Jump to live</button>
+  {/if}
+  <span class="span mono">{fmtTime(span)} / view</span>
   <div class="spacer"></div>
   <span class="hint">Scroll to zoom · Drag to pan · Shift-drag to measure · M for marker</span>
 </div>
@@ -66,6 +71,10 @@
     color: var(--text);
     border: 1px solid var(--border-2);
     font-size: 12px;
+  }
+  .to-sel.live {
+    border-color: var(--marker);
+    color: var(--marker-hi);
   }
   .span {
     font-size: 12px;

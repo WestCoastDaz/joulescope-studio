@@ -45,7 +45,7 @@ def test_capture_runs_for_its_duration_then_stops_itself(session):
     assert session.version == before + 2
 
     # What was stored is exactly what the device produced, with power = I x V.
-    analog, gpi = session.buffer.snapshot()
+    analog, gpi = session.store.raw(0, len(session.store))
     want = session.device.generate(0, len(gpi))
     assert np.array_equal(analog[0], want.i)
     assert np.array_equal(analog[2], want.i * want.v)
@@ -54,13 +54,13 @@ def test_capture_runs_for_its_duration_then_stops_itself(session):
 
 def test_stop_keeps_what_was_captured(session):
     session.start_capture(30.0)
-    assert wait_until(lambda: len(session.buffer) > 0.05 * FS)
+    assert wait_until(lambda: len(session.store) > 0.05 * FS)
     session.stop_capture()
     assert not session.running
-    n = len(session.buffer)
+    n = len(session.store)
     assert 0.05 * FS < n < 30 * FS
     time.sleep(0.05)
-    assert len(session.buffer) == n  # nothing arrives after stop
+    assert len(session.store) == n  # nothing arrives after stop
     session.stop_capture()  # stopping twice is harmless
 
 
@@ -85,7 +85,8 @@ def test_live_view_starts_at_zero_until_the_span_is_filled(session):
     v = session.view(0.0, 0.25, 100, [0], live=True)
     assert (v.t0, v.t1) == (0.0, 0.25)
     lo = v.channels[0].planes[0]
-    assert not np.isnan(lo[:40]).any() and np.isnan(lo[40:]).all()
+    # Bin edges follow pyramid entries, so allow one bin of slack at the boundary.
+    assert not np.isnan(lo[:39]).any() and np.isnan(lo[41:]).all()
 
 
 def recv_state(ws):
@@ -148,7 +149,7 @@ def test_stop_and_live_view_over_the_websocket(session):
         assert final["duration_s"] == 60
 
 
-@pytest.mark.parametrize("duration", [0, -1, 601, "10", None, True])
+@pytest.mark.parametrize("duration", [0, -1, 601, "10", True])
 def test_bad_durations_are_rejected(session, duration):
     with TestClient(create_app(session)).websocket_connect("/ws") as ws:
         ws.receive_json()
@@ -156,3 +157,40 @@ def test_bad_durations_are_rejected(session, duration):
         reply = ws.receive_json()
     assert reply["code"] == "bad_request" and reply["req"] == 2
     assert not session.running
+
+
+def test_looping_capture_runs_until_stopped(session, monkeypatch):
+    monkeypatch.setattr("backend.session.LOOP_WINDOW_S", 0.1)
+    assert session.start_capture(None)
+    assert wait_until(lambda: len(session.store) > 0.25 * FS)
+    assert session.running  # well past the window and still going
+    state = session.state()
+    assert state["duration_s"] is None
+    assert state["start_s"] > 0.1
+    assert state["captured_s"] - state["start_s"] == pytest.approx(session.store.capacity / FS)
+
+    session.stop_capture()
+    state = session.state()
+    n = len(session.store)
+    # The retained window is exactly what the device produced for those samples.
+    analog, gpi = session.store.raw(session.store.start, n)
+    want = session.device.generate(session.store.start, n - session.store.start)
+    assert np.array_equal(analog[0], want.i) and np.array_equal(gpi, want.gpi)
+
+    # A live view sits at the end; anything older than the window is gone.
+    v = session.view(0.0, 0.05, 50, [0], live=True)
+    assert v.t1 == pytest.approx(state["captured_s"])
+    assert not np.isnan(v.channels[0].planes[0][:-1]).any()
+    old = session.view(0.0, 0.05, 50, [0])
+    assert np.isnan(old.channels[0].planes[0]).all()
+
+
+def test_looping_capture_over_the_websocket(session):
+    with TestClient(create_app(session)).websocket_connect("/ws") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "capture.start", "duration_s": None})
+        state = recv_state(ws)
+        assert state["wave"] is True and state["duration_s"] is None
+        ws.send_json({"type": "capture.stop"})
+        while recv_state(ws)["wave"]:
+            pass

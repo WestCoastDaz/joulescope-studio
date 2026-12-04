@@ -100,11 +100,13 @@ async def _handle(conn: Connection, session: Session, text: str | None) -> None:
             await conn.send_bytes(pack_view(req, view))
 
         elif kind == "capture.start":
-            duration = msg.get("duration_s")
-            if not _is_number(duration) or not 0 < duration <= MAX_DURATION_S:
-                raise BadRequest(f"duration_s must be a number of seconds up to {MAX_DURATION_S:g}")
+            duration = msg.get("duration_s")  # null means a looping capture
+            if duration is not None:
+                if not _is_number(duration) or not 0 < duration <= MAX_DURATION_S:
+                    raise BadRequest(f"duration_s must be null or a number of seconds up to {MAX_DURATION_S:g}")
+                duration = float(duration)
             # Starting and stopping join threads, so they run off the event loop too.
-            if not await asyncio.to_thread(session.start_capture, float(duration)):
+            if not await asyncio.to_thread(session.start_capture, duration):
                 await conn.error(req, "busy", "a capture is already running")
 
         elif kind == "capture.stop":

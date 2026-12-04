@@ -1,7 +1,8 @@
 """Per-pixel min/max/mean of a time window.
 
-This is the brute-force version: it reduces the raw samples on every request.
-Milestone 3 replaces the reduction with a min/max pyramid; the output stays the same.
+This is the brute-force reference: it reduces the raw samples on every request,
+with bin edges on exact sample boundaries. The app answers view requests from the
+pyramid in pyramid.py; the tests use this to check the pyramid's results.
 """
 
 from __future__ import annotations

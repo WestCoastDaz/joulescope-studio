@@ -30,6 +30,6 @@ cd frontend && npm run check  # types
 
 ## Status
 
-Milestones 1 and 2: simulator backend, frontend shell, and live capture with Start/Stop. The WebSocket format is in `docs/protocol.md`.
+Milestones 1 to 3: simulator backend, frontend shell, live capture with Start/Stop (fixed length or looping), and the timeline engine (min/max pyramid, zoom, pan, fit, overview). The WebSocket format is in `docs/protocol.md`.
 
 Add `--prefill` to the backend command to start with a finished 10 s capture already loaded.

@@ -49,8 +49,7 @@
     <select bind:value={ui.duration} disabled={waveOn}>
       <option value={10}>10 s</option>
       <option value={60}>1 min</option>
-      <!-- Needs the ring buffer from the timeline-engine milestone. -->
-      <option disabled>Looping</option>
+      <option value={0}>Looping</option>
     </select>
   </label>
 

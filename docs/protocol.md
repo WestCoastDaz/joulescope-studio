@@ -37,16 +37,20 @@ Channel ids: 0 current, 1 voltage, 2 power, 3–6 GPI0–3.
   "power": true,
   "fuse": { "tripped": false, "threshold_a": 1.0, "duration_s": 0.01 },
   "range": "auto",
+  "start_s": 0.0,
   "captured_s": 10.0,
   "duration_s": 10.0,
-  "buffer": { "used": 130000000, "cap": 130000000 }
+  "buffer": { "used": 162000000, "cap": 162000000 }
 }
 ```
 
 This object is the `state` field of `hello`. It is also pushed as `{"type": "state", "state": {...}}` at 20 Hz while a capture is running, and once when a capture starts or ends.
 
 - `wave` is true while a capture is running.
-- `captured_s` is how much has been captured; `duration_s` is the length the capture will reach.
+- `captured_s` is the time of the newest sample, counted from the start of the capture.
+- `start_s` is the oldest time still held. It is 0 except in a looping capture that has run longer than its window, where only `[start_s, captured_s]` can be viewed.
+- `duration_s` is the length a fixed capture will reach, or null for a looping capture.
+- `buffer` is the memory used and reserved, in bytes, including the pyramid.
 
 **`capture.start`** (client → server)
 
@@ -54,7 +58,7 @@ This object is the `state` field of `hello`. It is also pushed as `{"type": "sta
 { "type": "capture.start", "duration_s": 10 }
 ```
 
-Starts a new capture, discarding the previous one. `duration_s` is a number of seconds up to 600. The capture stops by itself when it reaches that length. There is no direct reply; the next `state` shows `wave: true`. If a capture is already running the reply is an `error` with code `busy`.
+Starts a new capture, discarding the previous one. `duration_s` is a number of seconds up to 600, and the capture stops by itself when it reaches that length. With `"duration_s": null` the capture loops: it runs until stopped and keeps the most recent 60 s. There is no direct reply; the next `state` shows `wave: true`. If a capture is already running the reply is an `error` with code `busy`.
 
 **`capture.stop`** (client → server)
 
@@ -72,7 +76,7 @@ Stops the running capture and keeps what was captured. It does nothing if no cap
 
 `t1 > t0`, `1 ≤ px ≤ 8192`, `channels` is a non-empty list of distinct ids. The reply is a binary view frame.
 
-`live` is optional. When it is true only the span `t1 − t0` is used: the backend places the window so it ends at the newest sample (or starts at 0 until the capture is longer than the span), and the frame's `t0`/`t1` say where it landed. The client follows a running capture by sending a live request on each animation frame, one at a time.
+`live` is optional. When it is true only the span `t1 − t0` is used: the backend places the window so it ends at the newest sample (or starts at the oldest held sample until the capture is longer than the span), and the frame's `t0`/`t1` say where it landed. The client follows a running capture by sending a live request on each animation frame, one at a time.
 
 **`error`** (server → client)
 
@@ -86,7 +90,6 @@ Codes: `bad_request`, `unknown_type`, `busy`. `req` is null when the request cou
 
 | Type | Direction | Milestone |
 |---|---|---|
-| `capture.start` with `duration_s: null` (looping, needs the ring buffer) | C→S | 3 |
 | `stats.request {req, t0, t1}` → `stats.result` | C→S / S→C | 4 |
 | `meter.start`, `meter.stop` → `meter {i, v, p, charge, energy}` at 2 Hz | C→S / S→C | 5 |
 | `power.set {on}`, `fuse.reset` | C→S | 5 |
@@ -112,5 +115,7 @@ Planes per channel: analog has `min`, `max`, `mean`; digital has `min`, `max` (v
 
 - With `dt = (t1 − t0) / n_bins`, bin `k` covers `[t0 + k·dt, t0 + (k+1)·dt)`.
 - Bins with no captured samples are NaN.
+- Bins are built from whole entries of the min/max pyramid, so a bin's edges can sit up to one entry (always less than one bin) away from the exact boundary. Extremes are never lost: every sample in the window lands in some bin.
+- While a capture is running, the last few samples (less than one bin's worth) may not appear until their pyramid entry is complete.
 - **Raw mode:** when the request asks for one sample per pixel or finer, `n_bins` is the number of samples in the window (fewer than `px`), `t0`/`t1` are snapped outward to sample boundaries, and bin `k` is the single sample at `t0 + k·dt`. In this mode `min = max = mean`.
 - Power is I × V computed per sample before any reduction.

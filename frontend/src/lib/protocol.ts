@@ -24,9 +24,12 @@ export interface DeviceState {
   power: boolean;
   fuse: { tripped: boolean; threshold_a: number; duration_s: number };
   range: string;
+  /** Oldest time still held. Above zero once a looping capture has wrapped. */
+  start_s: number;
+  /** Time of the newest sample, counted from the start of the capture. */
   captured_s: number;
-  /** Length the current capture will reach (or reached, if it ran to the end). */
-  duration_s: number;
+  /** Length a fixed capture will reach; null for a looping capture. */
+  duration_s: number | null;
   buffer: { used: number; cap: number };
 }
 
