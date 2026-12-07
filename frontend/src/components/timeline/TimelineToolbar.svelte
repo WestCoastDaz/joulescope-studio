@@ -118,4 +118,10 @@
     font-size: 12px;
     color: var(--dim);
   }
+  /* The hint is the first thing to go when the toolbar runs out of room. */
+  @media (max-width: 1560px) {
+    .hint {
+      display: none;
+    }
+  }
 </style>

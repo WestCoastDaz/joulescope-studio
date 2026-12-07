@@ -2,6 +2,7 @@
   import type { ViewFrame } from '../../lib/protocol';
   import { beginMeasure, client, dropMarker, extent, fit, panBy, setView, ui, visibleChannels, zoomAt, zoomBy, type MarkerPair } from '../../lib/state.svelte';
   import ChannelRow from './ChannelRow.svelte';
+  import HoverReadout from './HoverReadout.svelte';
   import MarkerOverlay from './MarkerOverlay.svelte';
   import TimelineHeader from './TimelineHeader.svelte';
   import TimelineToolbar from './TimelineToolbar.svelte';
@@ -101,6 +102,9 @@
   let dragging = $state(false);
   /** Last pointer position over the traces, for the M key; null when outside. */
   let hover: number | null = null;
+  /** Where the pointer is within the trace area, for the value readout. */
+  let pointer = $state<{ x: number; y: number } | null>(null);
+  let rowsH = $state(0);
 
   function onpointerdown(e: PointerEvent) {
     if (e.button !== 0 || traceX(e) < 0) return;
@@ -114,6 +118,8 @@
   }
   function onpointermove(e: PointerEvent) {
     hover = traceX(e) >= 0 ? timeAt(e) : null;
+    const x = traceX(e);
+    pointer = x >= 0 && x <= traceW ? { x, y: e.clientY - (rows?.getBoundingClientRect().top ?? 0) } : null;
     if (measuring) {
       measuring.b = timeAt(e);
     } else if (drag) {
@@ -170,11 +176,16 @@
   <div class="scroll">
     <!-- Mouse navigation; every action also has a key and a toolbar button. -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="rows" class:dragging bind:this={rows} {onwheel} {onpointerdown} {onpointermove} {onpointerup} onpointercancel={onpointerup} onpointerleave={() => (hover = null)}>
+    <div class="rows" class:dragging bind:this={rows} {onwheel} {onpointerdown} {onpointermove} {onpointerup} onpointercancel={onpointerup} bind:clientHeight={rowsH} onpointerleave={() => ((hover = null), (pointer = null))}>
       {#each visibleChannels() as channel (channel.id)}
         <ChannelRow {channel} {frame} />
       {/each}
       <MarkerOverlay bind:width={traceW} />
+      {#if pointer && frame && !dragging}
+        <div class="readout">
+          <HoverReadout {frame} channels={visibleChannels()} x={pointer.x} y={pointer.y} width={traceW} height={rowsH} />
+        </div>
+      {/if}
       {#if ui.dev?.armed}
         <div class="armed" role="status">Waiting for trigger…</div>
       {/if}
@@ -208,6 +219,15 @@
   }
   .rows.dragging {
     cursor: grabbing;
+  }
+  .readout {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: var(--label-w);
+    right: 0;
+    overflow: hidden; /* the readout must never make the channel list scroll */
+    pointer-events: none;
   }
   .armed {
     position: absolute;
