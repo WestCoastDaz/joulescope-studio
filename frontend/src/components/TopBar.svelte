@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fmtSampleRate } from '../lib/format';
-  import { clearTriggers, resetFuse, setPower, startCapture, stopCapture, toggleMeter, ui } from '../lib/state.svelte';
+  import { clearTriggers, describeTrigger, resetFuse, setPower, startCapture, stopCapture, toggleMeter, ui } from '../lib/state.svelte';
 
   // Cut/Restore power and fuse Reset change what the target sees, so each is
   // sent only from its own button's click.
@@ -43,8 +43,9 @@
   const trigChip = $derived.by(() => {
     const t = ui.triggers;
     if (t.length === 0) return 'None';
-    if (t.length === 1) return `${t[0].source.split(' ·')[0]} · ${t[0].cond}`;
-    return `${t.length} conditions`;
+    if (t.length > 1) return `${t.length} conditions`;
+    const d = describeTrigger(t[0]);
+    return `${d.source.split(' ·')[0]} · ${d.text}`;
   });
 </script>
 
@@ -73,9 +74,10 @@
   <label class="chip duration">
     Duration
     <select bind:value={ui.duration} disabled={waveOn}>
+      <option value={1}>1 s</option>
       <option value={10}>10 s</option>
       <option value={60}>1 min</option>
-      <option value={0}>Looping</option>
+      <option value={0} disabled={ui.triggers.length > 0}>Looping</option>
     </select>
   </label>
 

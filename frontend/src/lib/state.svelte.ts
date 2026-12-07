@@ -1,7 +1,8 @@
 // App-wide reactive state and the single backend connection.
 // Components read `ui` directly and change it through the helpers below.
 
-import type { ChannelInfo, DeviceInfo, DeviceState, MeterMessage } from './protocol';
+import type { ChannelInfo, DeviceInfo, DeviceState, MeterMessage, TriggerCondition, TriggerConfig } from './protocol';
+import { fmtCurrent, fmtTime } from './format';
 import { Client } from './ws';
 
 export type PanelTab = 'meas' | 'markers' | 'trig';
@@ -15,12 +16,8 @@ export interface MarkerPair {
   b: number | null;
 }
 
-export interface TriggerCard {
-  id: number;
-  source: string;
-  cond: string;
-  color: string;
-}
+/** A trigger condition with a local id for the list. */
+export type TriggerCard = TriggerCondition & { id: number };
 
 /** Fixed vertical scale and row height per channel. Autoscale arrives with the timeline engine. */
 export interface RowLayout {
@@ -91,9 +88,12 @@ export const ui = $state({
   /** A problem the backend reported, shown in the status bar for a few seconds. */
   notice: '',
 
-  // UI-only until the trigger milestone: nothing here reaches the backend.
+  // The trigger is edited here and sent to the backend on every change.
   triggers: [] as TriggerCard[],
   nextTriggerId: 1,
+  combine: 'any' as TriggerConfig['combine'],
+  preS: 0.02,
+  trigMode: 'single' as TriggerConfig['mode'],
 });
 
 export const client = new Client({
@@ -101,13 +101,34 @@ export const client = new Client({
     ui.device = msg.device;
     ui.channels = msg.channels;
     ui.dev = msg.state;
-    ui.follow = msg.state.wave; // joined mid-capture: go to the live edge
-    if (!msg.state.wave) showAll();
+    // Adopt the backend's trigger, so a reload or a second window agrees with it.
+    const trig = msg.state.trigger;
+    ui.triggers = trig.conditions.map((c) => ({ ...c, id: ui.nextTriggerId++ }));
+    ui.combine = trig.combine;
+    ui.preS = trig.pre_s;
+    ui.trigMode = trig.mode;
+    const live = msg.state.wave && !msg.state.armed && msg.state.trigger_s === null;
+    ui.follow = live; // joined mid-capture: go to the live edge
+    if (!live) showAll();
   },
   onState(state) {
     const wasRunning = ui.dev?.wave ?? false;
+    const wasArmed = ui.dev?.armed ?? false;
     ui.dev = state;
     if (!state.meter) ui.meter = null;
+    if (wasArmed && !state.armed && state.wave) {
+      // The trigger fired and a new capture replaced the one on show. A
+      // triggered capture is drawn on a fixed window that fills from the left.
+      // The first one after Start shows the whole planned length; later ones in
+      // repeat mode keep the user's view and markers, since the trigger lands
+      // at the same time in each.
+      ui.follow = false;
+      if (freshTrigger) {
+        freshTrigger = false;
+        clearPairs();
+        ui.view = extent();
+      }
+    }
     if (wasRunning && !state.wave) {
       // Capture ended. Show all of it only if the user never touched the
       // view; if they zoomed or navigated, leave them where they are.
@@ -169,7 +190,16 @@ export function resetFuse(): void {
 
 // ---- Capture control ----
 
+/** Set by Start with a trigger: the next capture to arrive is the first of its run. */
+let freshTrigger = false;
+
 export function startCapture(): void {
+  if (ui.triggers.length > 0) {
+    // Armed: the previous capture stays on show, with its markers, until the trigger fires.
+    freshTrigger = true;
+    client.send({ type: 'capture.start', duration_s: ui.duration || 10 });
+    return;
+  }
   clearPairs(); // marker times belong to the capture being replaced
   ui.follow = true;
   ui.view = { t0: 0, t1: LIVE_SPAN_S };
@@ -326,17 +356,42 @@ export function clearPairs(): void {
   ui.activePair = null;
 }
 
-// ---- Triggers (local only) ----
+// ---- Triggers ----
 
-export function addTrigger(card: Omit<TriggerCard, 'id'>): void {
-  ui.triggers.push({ ...card, id: ui.nextTriggerId++ });
+/** Send the trigger as edited to the backend. It applies from the next Start. */
+export function sendTrigger(): void {
+  client.send({
+    type: 'trigger.set',
+    conditions: ui.triggers.map(({ id: _id, ...cond }) => cond),
+    combine: ui.combine,
+    pre_s: ui.preS,
+    mode: ui.trigMode,
+  });
+}
+
+export function addTrigger(cond: TriggerCondition): void {
+  ui.triggers.push({ ...cond, id: ui.nextTriggerId++ });
+  if (ui.duration === 0) ui.duration = 10; // a triggered capture has a fixed length
   ui.tab = 'trig';
+  sendTrigger();
 }
 
 export function removeTrigger(id: number): void {
   ui.triggers = ui.triggers.filter((t) => t.id !== id);
+  sendTrigger();
 }
 
 export function clearTriggers(): void {
   ui.triggers = [];
+  sendTrigger();
+}
+
+/** One line for a condition, such as "GPI1 · SENSOR ↓" or "Current > 5 mA for ≥ 500 µs". */
+export function describeTrigger(cond: TriggerCondition): { source: string; text: string } {
+  if (cond.kind === 'gpi_edge') {
+    const ch = ui.channels.find((c) => c.key === `gpi${cond.gpi}`);
+    return { source: ch?.name ?? `GPI${cond.gpi}`, text: cond.edge === 'rising' ? 'Rising edge' : 'Falling edge' };
+  }
+  const level = `${cond.direction === 'above' ? '>' : '<'} ${fmtCurrent(cond.level_a)}`;
+  return { source: 'Current', text: cond.min_s > 0 ? `${level} for ≥ ${fmtTime(cond.min_s)}` : level };
 }

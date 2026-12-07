@@ -18,8 +18,27 @@ export interface ChannelInfo {
   color: string;
 }
 
+export type TriggerCondition =
+  | { kind: 'gpi_edge'; gpi: number; edge: 'rising' | 'falling' }
+  | { kind: 'current_level'; direction: 'above' | 'below'; level_a: number; min_s: number };
+
+export interface TriggerConfig {
+  conditions: TriggerCondition[];
+  combine: 'any' | 'all';
+  /** How much history to keep before the trigger, in seconds. */
+  pre_s: number;
+  mode: 'single' | 'repeat';
+}
+
 export interface DeviceState {
+  /** True from Start to Stop, including while waiting for a trigger. */
   wave: boolean;
+  /** Waiting for the trigger; the capture on show is the previous one. */
+  armed: boolean;
+  /** Where the trigger sits in the capture; null if it was not triggered. */
+  trigger_s: number | null;
+  /** The trigger the next Start will use. */
+  trigger: TriggerConfig;
   meter: boolean;
   /** False once a real device has been unplugged. */
   present: boolean;

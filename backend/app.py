@@ -11,6 +11,7 @@ from fastapi import FastAPI, WebSocket
 from .protocol import N_CHANNELS, pack_view
 from .session import Session
 from .sim import SimDevice
+from .trigger import TriggerError, parse_trigger
 
 MAX_PX = 8192
 MAX_DURATION_S = 600.0
@@ -134,8 +135,18 @@ async def _handle(conn: Connection, session: Session, text: str | None) -> None:
                     raise BadRequest(f"duration_s must be null or a number of seconds up to {MAX_DURATION_S:g}")
                 duration = float(duration)
             # Starting and stopping join threads, so they run off the event loop too.
-            if not await asyncio.to_thread(session.start_capture, duration):
+            try:
+                started = await asyncio.to_thread(session.start_capture, duration)
+            except ValueError as e:
+                raise BadRequest(str(e)) from e
+            if not started:
                 await conn.error(req, "busy", "a capture is already running")
+
+        elif kind == "trigger.set":
+            try:
+                session.set_trigger(parse_trigger(msg))
+            except TriggerError as e:
+                raise BadRequest(str(e)) from e
 
         elif kind == "capture.stop":
             await asyncio.to_thread(session.stop_capture)

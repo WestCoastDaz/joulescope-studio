@@ -44,6 +44,6 @@ With `--sim`, `curl -X POST localhost:8000/api/sim/fuse-trip` trips the simulate
 
 ## Status
 
-Milestones 1 to 5: simulator backend, frontend shell, live capture with Start/Stop (fixed length or looping), the timeline engine (min/max pyramid, zoom, pan, fit, overview), draggable timing markers with measurements, and device controls on the simulator and a real JS220 (multimeter, cut/restore power, fuse status and reset). The WebSocket format is in `docs/protocol.md`.
+Milestones 1 to 6: simulator backend, frontend shell, live capture with Start/Stop (fixed length or looping), the timeline engine (min/max pyramid, zoom, pan, fit, overview), draggable timing markers with measurements, and device controls on the simulator and a real JS220 (multimeter, cut/restore power, fuse status and reset), and triggers (GPI edge and current level conditions, pre-trigger, single or repeat). The WebSocket format is in `docs/protocol.md`.
 
 Add `--prefill` to the backend command to start with a finished 10 s capture already loaded.

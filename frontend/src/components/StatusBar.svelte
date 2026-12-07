@@ -13,7 +13,7 @@
         : d.power
           ? 'Target on'
           : 'Target off';
-    return `Waveform ${d.wave ? 'running' : 'stopped'} · Meter ${d.meter ? 'running' : 'stopped'} · ${target}`;
+    return `Waveform ${d.armed ? 'waiting for trigger' : d.wave ? 'running' : 'stopped'} · Meter ${d.meter ? 'running' : 'stopped'} · ${target}`;
   });
 </script>
 

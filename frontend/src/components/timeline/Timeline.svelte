@@ -175,6 +175,9 @@
         <ChannelRow {channel} {frame} />
       {/each}
       <MarkerOverlay bind:width={traceW} />
+      {#if ui.dev?.armed}
+        <div class="armed" role="status">Waiting for trigger…</div>
+      {/if}
       {#if ui.connected && !running && captured <= 0}
         <div class="empty">No capture yet. Press Start to record.</div>
       {/if}
@@ -205,6 +208,19 @@
   }
   .rows.dragging {
     cursor: grabbing;
+  }
+  .armed {
+    position: absolute;
+    top: 8px;
+    left: calc(var(--label-w) + 50%);
+    transform: translateX(calc(-50% - var(--label-w) / 2));
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: var(--trig);
+    color: #17191c;
+    font-size: 12px;
+    font-weight: 600;
+    pointer-events: none;
   }
   .empty {
     position: absolute;

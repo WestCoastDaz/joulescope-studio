@@ -11,6 +11,9 @@
   const pct = (t: number) => ((t - ui.view.t0) / (ui.view.t1 - ui.view.t0)) * 100;
   const visible = (p: number) => p >= 0 && p <= 100;
 
+  /** Where the capture's trigger fired, as a percentage; null if it had none. */
+  const trigAt = $derived(ui.dev?.trigger_s == null ? null : pct(ui.dev.trigger_s));
+
   /** Everything needed to draw one pair. */
   const drawn = $derived(
     ui.pairs.map((pair) => {
@@ -57,6 +60,9 @@
 </script>
 
 <div class="overlay" bind:this={overlay} bind:clientWidth={width}>
+  {#if trigAt !== null && visible(trigAt)}
+    <div class="trig" style:left="{trigAt}%"><span>T</span></div>
+  {/if}
   {#each drawn as d (d.pair.id)}
     {#if d.band}
       <div class="band" class:active={d.active} style:left="{d.band.left}%" style:width="{d.band.width}%"></div>
@@ -89,6 +95,24 @@
     right: 0;
     pointer-events: none;
     overflow: hidden;
+  }
+  .trig {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 0;
+    border-left: 1px dashed var(--trig);
+  }
+  .trig span {
+    position: absolute;
+    bottom: 4px;
+    left: 0;
+    background: var(--trig);
+    color: #17191c;
+    font-weight: 700;
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: 0 4px 4px 0;
   }
   .band {
     position: absolute;

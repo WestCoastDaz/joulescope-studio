@@ -46,7 +46,8 @@
     // While a capture runs, a range reaching the live edge gains samples, and a
     // looping capture can drop samples from its start; both need a refresh.
     const growing = d.wave && range.t1 > d.captured_s - 0.2 ? d.captured_s : 0;
-    const key = `${range.t0}|${range.t1}|${growing}|${d.start_s}|${d.wave}`;
+    // In repeat mode each trigger replaces the capture under the same markers.
+    const key = `${range.t0}|${range.t1}|${growing}|${d.start_s}|${d.wave}|${d.armed}`;
     if (key === lastKey) return;
     lastKey = key;
     request(range.t0, range.t1);

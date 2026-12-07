@@ -33,6 +33,9 @@ Channel ids: 0 current, 1 voltage, 2 power, 3–6 GPI0–3.
 ```json
 {
   "wave": false,
+  "armed": false,
+  "trigger_s": null,
+  "trigger": { "conditions": [], "combine": "any", "pre_s": 0.02, "mode": "single" },
   "meter": false,
   "power": true,
   "present": true,
@@ -133,11 +136,36 @@ The backend pushes `state` whenever any of these change, including a fuse that t
 
 In simulator mode only, `POST /api/sim/fuse-trip` trips the simulated fuse so the reset can be tried.
 
-### Planned
+#### Triggers
 
-| Type | Direction | Milestone |
-|---|---|---|
-| `trigger.set {conditions[], combine, pre_s, mode}` | C→S | 6 |
+`trigger.set` (C→S) sets the trigger the next `capture.start` will use. It is shared by all clients and echoed in `state.trigger`.
+
+```json
+{
+  "type": "trigger.set",
+  "conditions": [
+    { "kind": "gpi_edge", "gpi": 1, "edge": "falling" },
+    { "kind": "current_level", "direction": "above", "level_a": 0.005, "min_s": 0.0005 }
+  ],
+  "combine": "any",
+  "pre_s": 0.02,
+  "mode": "single"
+}
+```
+
+- `gpi_edge`: `gpi` 0–3, `edge` `rising` or `falling`. True on the first sample after the change.
+- `current_level`: `direction` `above` or `below`, `level_a` in amperes, `min_s` the time it must hold (0 to 10 s). True from the sample that completes `min_s` until the current crosses back.
+- `combine`: `any` fires on the first edge, or when a level condition becomes true. `all` fires on the first sample where every condition is true at once, so an edge counts only while the level conditions hold.
+- `pre_s`: history kept before the trigger. `mode`: `single` or `repeat`.
+- At most 8 conditions. An empty list turns the trigger off.
+
+With a trigger set, `capture.start` needs a `duration_s` (looping is refused with `bad_request`) and arms the trigger:
+
+1. `state.wave` and `state.armed` are true. The previous capture stays available, unchanged.
+2. When the trigger fires, a new capture replaces it. It starts with up to `pre_s` of history (less if the trigger came sooner after arming), so the trigger sits at `state.trigger_s`. `armed` becomes false.
+3. At `duration_s` total length the capture ends. In `single` mode `wave` becomes false. In `repeat` mode `armed` becomes true again and the finished capture stays on show until the next trigger.
+
+`capture.stop` works at any point. `state.trigger_s` is `null` for an untriggered capture.
 
 ## Binary view frame
 
