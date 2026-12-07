@@ -35,7 +35,9 @@ Channel ids: 0 current, 1 voltage, 2 power, 3–6 GPI0–3.
   "wave": false,
   "meter": false,
   "power": true,
-  "fuse": { "tripped": false, "threshold_a": 1.0, "duration_s": 0.01 },
+  "present": true,
+  "fuse": { "supported": true, "enabled": true, "builtin": true, "tripped": false, "tripped_names": [], "threshold_a": 1.0, "duration_s": 0.01 },
+  "dropped": 0,
   "range": "auto",
   "start_s": 0.0,
   "captured_s": 10.0,
@@ -108,12 +110,33 @@ Exact measurements over `[t0, t1)`, with `t1 ≥ t0`. They are computed from the
 
 Codes: `bad_request`, `unknown_type`, `busy`. `req` is null when the request could not be parsed.
 
+#### Device controls
+
+| Message | Direction | Meaning |
+| --- | --- | --- |
+| `meter.start`, `meter.stop` | C→S | Start or stop the multimeter. `state.meter` follows. |
+| `meter {i, v, p, charge, energy}` | S→C | Sent at 2 Hz while the multimeter runs. `i`, `v`, `p` are averages over the last half second (A, V, W); `charge` (C) and `energy` (J) count from when the multimeter started. On hardware these are the instrument's own statistics. |
+| `power.set {on}` | C→S | Connect (`true`) or disconnect (`false`) the target. **Send only from an explicit user click.** |
+| `fuse.reset` | C→S | Clear a tripped fuse, which reconnects the target. **Send only from an explicit user click.** |
+
+A failed device command gets `error` with code `device_error`.
+
+State fields for the device:
+
+- `present`: false once a real device has been unplugged.
+- `power`: whether the target is connected. `null` if the instrument has not reported its range mode. A tripped fuse also disconnects the target without changing `power`.
+- `range`: current range mode, `auto`, `off`, `manual` or `unknown`.
+- `fuse.supported`: false on firmware older than 1.1.0. `fuse.enabled`: whether any fuse is armed. `fuse.builtin`: whether the instrument's own range or max fuse is armed (they normally are). `fuse.threshold_a` and `fuse.duration_s`: trip threshold and time constant of the armed user-configured fuse, `null` when only the built-in fuses are armed. `fuse.tripped_names`: which fuses have tripped.
+- `dropped`: samples filled in (by holding the last value) for data lost between the instrument and the backend during this capture.
+
+The backend pushes `state` whenever any of these change, including a fuse that trips by itself.
+
+In simulator mode only, `POST /api/sim/fuse-trip` trips the simulated fuse so the reset can be tried.
+
 ### Planned
 
 | Type | Direction | Milestone |
 |---|---|---|
-| `meter.start`, `meter.stop` → `meter {i, v, p, charge, energy}` at 2 Hz | C→S / S→C | 5 |
-| `power.set {on}`, `fuse.reset` | C→S | 5 |
 | `trigger.set {conditions[], combine, pre_s, mode}` | C→S | 6 |
 
 ## Binary view frame

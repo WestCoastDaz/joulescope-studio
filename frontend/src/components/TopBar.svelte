@@ -1,18 +1,44 @@
 <script lang="ts">
-  import { fmtSampleRate, fmtTime } from '../lib/format';
-  import { clearTriggers, startCapture, stopCapture, ui } from '../lib/state.svelte';
+  import { fmtSampleRate } from '../lib/format';
+  import { clearTriggers, resetFuse, setPower, startCapture, stopCapture, toggleMeter, ui } from '../lib/state.svelte';
 
-  // Power and fuse reset are inert for now: they reflect backend state but send
-  // nothing. Target-affecting actions will always need a click.
+  // Cut/Restore power and fuse Reset change what the target sees, so each is
+  // sent only from its own button's click.
   const waveOn = $derived(ui.dev?.wave ?? false);
-  const powerCut = $derived(ui.dev ? !ui.dev.power : false);
+  const meterOn = $derived(ui.dev?.meter ?? false);
+  const usable = $derived(ui.connected && (ui.dev?.present ?? false));
+  const powerCut = $derived(ui.dev?.power === false);
   const fuse = $derived(ui.dev?.fuse);
   const fuseTripped = $derived(fuse?.tripped ?? false);
+  const powerLine = $derived(
+    ui.dev?.power == null
+      ? 'Target power state unknown'
+      : powerCut
+        ? 'Target power is cut'
+        : fuseTripped
+          ? 'Power path is on, but a tripped fuse has disconnected the target'
+          : 'Target power is on',
+  );
+  const fuseTitle = $derived(
+    !fuse ? 'Fuse' : !fuse.supported ? 'No fuse' : fuseTripped ? 'Fuse tripped' : fuse.enabled ? 'Fuse OK' : 'Fuse off',
+  );
 
   const deviceLine = $derived(
-    ui.device ? `SN ${ui.device.serial} · ${fmtSampleRate(ui.device.sample_rate)}` : 'Not connected',
+    !ui.device
+      ? 'Not connected'
+      : ui.dev && !ui.dev.present
+        ? `SN ${ui.device.serial} · unplugged`
+        : `SN ${ui.device.serial} · ${fmtSampleRate(ui.device.sample_rate)}`,
   );
-  const fuseLine = $derived(fuse ? `${fuse.threshold_a.toFixed(1)} A for ${fmtTime(fuse.duration_s).replace('.00', '')}` : '');
+  const fuseLine = $derived.by(() => {
+    if (!fuse) return '';
+    if (!fuse.supported) return 'Needs newer firmware';
+    if (fuseTripped && fuse.tripped_names.length) return `Tripped: ${fuse.tripped_names.join(', ')}`;
+    if (!fuse.enabled) return 'No fuse armed';
+    if (fuse.threshold_a === null || fuse.duration_s === null) return 'Built-in protection';
+    const d = fuse.duration_s;
+    return `${fuse.threshold_a.toFixed(1)} A for ${d < 1 ? `${Math.round(d * 1000)} ms` : `${d.toFixed(1)} s`}`;
+  });
 
   const trigChip = $derived.by(() => {
     const t = ui.triggers;
@@ -23,22 +49,22 @@
 </script>
 
 <header>
-  <button type="button" class="wave" class:on={waveOn} aria-pressed={waveOn} disabled={!ui.connected} onclick={waveOn ? stopCapture : startCapture}>
+  <button type="button" class="wave" class:on={waveOn} aria-pressed={waveOn} disabled={!usable} onclick={waveOn ? stopCapture : startCapture}>
     {#if waveOn}
       <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect width="12" height="12" rx="2" fill="currentColor" /></svg>Stop
     {:else}
       <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 0.5L11.5 6L2 11.5Z" fill="currentColor" /></svg>Start
     {/if}
   </button>
-  <button type="button" class="meter" class:on={ui.meterOpen} aria-pressed={ui.meterOpen} onclick={() => (ui.meterOpen = !ui.meterOpen)}>
+  <button type="button" class="meter" class:on={meterOn} aria-pressed={meterOn} disabled={!usable} onclick={toggleMeter}>
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0" /><path d="M12 18l4-6" /></svg>
-    {ui.meterOpen ? 'Stop multimeter' : 'Start multimeter'}
+    {meterOn ? 'Stop multimeter' : 'Start multimeter'}
   </button>
 
   <div class="divider" aria-hidden="true"></div>
 
   <div class="chip device">
-    <span class="dot" class:off={!ui.connected} aria-hidden="true"></span>
+    <span class="dot" class:off={!usable} aria-hidden="true"></span>
     <div class="two-line">
       <span class="title">{ui.device?.model ?? 'No device'}{ui.device?.sim ? ' (sim)' : ''}</span>
       <span class="sub">{deviceLine}</span>
@@ -66,14 +92,16 @@
   <div class="spacer"></div>
 
   <div class="chip fuse" class:tripped={fuseTripped}>
-    <span class="dot" class:bad={fuseTripped} aria-hidden="true"></span>
+    <span class="dot" class:bad={fuseTripped} class:off={!fuseTripped && !fuse?.enabled} aria-hidden="true"></span>
     <div class="two-line">
-      <span class="title">Fuse {fuseTripped ? 'tripped' : 'OK'}</span>
+      <span class="title">{fuseTitle}</span>
       <span class="sub">{fuseLine}</span>
     </div>
-    <button type="button" class="reset" disabled={!fuseTripped}>Reset</button>
+    <button type="button" class="reset" disabled={!usable || !fuseTripped} onclick={resetFuse}>Reset</button>
   </div>
-  <button type="button" class="power" class:cut={powerCut} aria-pressed={powerCut}>
+  <!-- The dot shows the present state; the label is what a click will do. -->
+  <button type="button" class="power" class:cut={powerCut} aria-pressed={powerCut} disabled={!usable} title={powerLine} onclick={() => setPower(powerCut)}>
+    <span class="dot" class:bad={powerCut || fuseTripped} class:off={ui.dev?.power == null} aria-hidden="true"></span>
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M12 2v10M6.3 6.3a8 8 0 1 0 11.4 0" /></svg>
     {powerCut ? 'Restore power' : 'Cut power'}
   </button>
@@ -122,6 +150,11 @@
     color: var(--text);
     border: 1px solid var(--border-2);
     font-weight: 500;
+  }
+  .meter:disabled,
+  .power:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
   .meter.on {
     background: #2a3140;
@@ -243,6 +276,9 @@
   .power.cut {
     background: var(--stop);
     border-color: var(--stop);
+  }
+  .power.cut .dot {
+    background: #fff;
   }
   .settings {
     width: 40px;

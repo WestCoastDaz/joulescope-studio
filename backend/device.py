@@ -1,4 +1,4 @@
-"""The device interface shared by the simulator and (from Milestone 5) the real JS220."""
+"""The device interface shared by the simulator and the real JS220."""
 
 from __future__ import annotations
 
@@ -37,6 +37,23 @@ class SampleChunk:
 ChunkCallback = Callable[[SampleChunk], None]
 
 
+@dataclass(frozen=True)
+class MeterReading:
+    """One multimeter update: averages over the last interval, and charge and
+    energy accumulated since the multimeter started."""
+
+    i: float  # amperes
+    v: float  # volts
+    p: float  # watts
+    charge: float  # coulombs
+    energy: float  # joules
+
+
+MeterCallback = Callable[[MeterReading], None]
+
+METER_HZ = 2  # multimeter update rate
+
+
 class Device(Protocol):
     info: DeviceInfo
 
@@ -52,3 +69,18 @@ class Device(Protocol):
 
     def status(self) -> dict:
         """Target power, fuse and current-range state, as sent in the `state` message."""
+
+    def meter_start(self, on_reading: MeterCallback) -> None:
+        """Begin multimeter updates at METER_HZ. `on_reading` is called from a
+        device thread and must return quickly."""
+
+    def meter_stop(self) -> None: ...
+
+    # The two methods below change what the target sees. They must only run in
+    # response to an explicit user click, never automatically.
+
+    def set_power(self, on: bool) -> None:
+        """Connect or disconnect the target (the JS220's current path)."""
+
+    def fuse_reset(self) -> None:
+        """Clear a tripped fuse, which reconnects the target."""

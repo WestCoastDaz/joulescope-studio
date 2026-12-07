@@ -2,6 +2,7 @@ import {
   decodeView,
   type DeviceState,
   type HelloMessage,
+  type MeterMessage,
   type ServerMessage,
   type StatsResult,
   type ViewFrame,
@@ -17,6 +18,9 @@ export interface ClientHandlers {
   onHello: (msg: HelloMessage) => void;
   onState: (state: DeviceState) => void;
   onConnection: (connected: boolean) => void;
+  onMeter: (reading: MeterMessage) => void;
+  /** An error the backend reported that no request was waiting for. */
+  onError: (message: string) => void;
 }
 
 const RECONNECT_MS = 1000;
@@ -106,13 +110,17 @@ export class Client {
         p?.resolve(msg);
         break;
       }
+      case 'meter':
+        this.handlers.onMeter(msg);
+        break;
       case 'error': {
-        const p = msg.req === null ? undefined : this.pending.get(msg.req);
+        const p = msg.req == null ? undefined : this.pending.get(msg.req);
         if (p) {
           this.pending.delete(msg.req!);
           p.reject(new Error(`${msg.code}: ${msg.message}`));
         } else {
           console.error('backend error', msg);
+          this.handlers.onError(msg.message);
         }
         break;
       }

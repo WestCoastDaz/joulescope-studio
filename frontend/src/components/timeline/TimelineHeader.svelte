@@ -2,6 +2,7 @@
   import { fmtTimeAt, rulerTicks } from '../../lib/format';
   import type { ViewFrame } from '../../lib/protocol';
   import { centerOn, client, extent, ui } from '../../lib/state.svelte';
+  import { autoRange } from '../../render/autoscale';
   import TraceCanvas from './TraceCanvas.svelte';
 
   // Range label, overview strip (whole capture, current only, with a box marking
@@ -29,6 +30,8 @@
 
   let stripW = $state(0);
   let overview = $state.raw<ViewFrame | null>(null);
+  // Vertical scale of the overview: whatever the whole capture spans.
+  const scale = $derived(autoRange(overview, CURRENT, 1e-6) ?? { lo: 0, hi: 0.0135 });
 
   const LIVE_REFRESH_MS = 100;
   let liveBusy = false;
@@ -95,7 +98,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="overview" bind:this={strip} {onpointerdown} {onpointermove} {onpointerup} onpointercancel={onpointerup}>
       <div class="trace">
-        <TraceCanvas frame={overview} channelId={CURRENT} t0={ext.t0} t1={ext.t1} lo={0} hi={0.0135} color="#f5a524" fillAlpha={0.35} lineWidth={1} pad={0} />
+        <TraceCanvas frame={overview} channelId={CURRENT} t0={ext.t0} t1={ext.t1} lo={scale.lo} hi={scale.hi} color="#f5a524" fillAlpha={0.35} lineWidth={1} pad={0} />
       </div>
       <div class="caption">Overview</div>
       {#if captured > 0}

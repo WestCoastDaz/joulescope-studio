@@ -1,7 +1,7 @@
 // App-wide reactive state and the single backend connection.
 // Components read `ui` directly and change it through the helpers below.
 
-import type { ChannelInfo, DeviceInfo, DeviceState } from './protocol';
+import type { ChannelInfo, DeviceInfo, DeviceState, MeterMessage } from './protocol';
 import { Client } from './ws';
 
 export type PanelTab = 'meas' | 'markers' | 'trig';
@@ -46,6 +46,23 @@ export const LIVE_SPAN_S = 2;
 /** The view cannot be zoomed in past this many samples across. */
 const MIN_SPAN_SAMPLES = 20;
 
+// Per-browser preferences. Storage can be unavailable (private windows), so
+// reads and writes are allowed to fail.
+function loadFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(`joulescope.${key}`) === '1';
+  } catch {
+    return false;
+  }
+}
+function saveFlag(key: string, on: boolean): void {
+  try {
+    localStorage.setItem(`joulescope.${key}`, on ? '1' : '0');
+  } catch {
+    // not remembered; nothing else to do
+  }
+}
+
 export const ui = $state({
   // From the backend: `hello` fills device and channels, `state` messages update dev.
   connected: false,
@@ -65,8 +82,14 @@ export const ui = $state({
   /** Capture length in seconds chosen in the top bar; 0 means looping. */
   duration: 10,
 
+  /** Hide the GPI rows. Remembered in this browser. */
+  hideDigital: loadFlag('hideDigital'),
+
   tab: 'meas' as PanelTab,
-  meterOpen: true,
+  /** Newest multimeter reading; null until the first one after it starts. */
+  meter: null as MeterMessage | null,
+  /** A problem the backend reported, shown in the status bar for a few seconds. */
+  notice: '',
 
   // UI-only until the trigger milestone: nothing here reaches the backend.
   triggers: [] as TriggerCard[],
@@ -84,19 +107,65 @@ export const client = new Client({
   onState(state) {
     const wasRunning = ui.dev?.wave ?? false;
     ui.dev = state;
+    if (!state.meter) ui.meter = null;
     if (wasRunning && !state.wave) {
-      // Capture ended. If the user was watching it live, show all of it;
-      // if they had navigated somewhere, leave them there.
-      if (ui.follow) showAll();
+      // Capture ended. Show all of it only if the user never touched the
+      // view; if they zoomed or navigated, leave them where they are.
+      const span = ui.view.t1 - ui.view.t0;
+      const following = ui.follow;
       ui.follow = false;
+      if (following && Math.abs(span - LIVE_SPAN_S) < 1e-9) showAll();
+      // Zoomed while following: keep that zoom, resting on the newest data.
+      else if (following) setView(state.captured_s - span, state.captured_s);
     }
     // A looping capture drops old data, which can carry a parked view out of range.
     if (!ui.follow) setView(ui.view.t0, ui.view.t1);
   },
   onConnection(connected) {
     ui.connected = connected;
+    if (!connected) ui.meter = null;
+  },
+  onMeter(reading) {
+    ui.meter = reading;
+  },
+  onError(message) {
+    ui.notice = message;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => (ui.notice = ''), 8000);
   },
 });
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+
+// ---- Channels ----
+
+/** The channels drawn in the timeline, in order. */
+export function visibleChannels(): ChannelInfo[] {
+  return ui.hideDigital ? ui.channels.filter((c) => c.kind !== 'digital') : ui.channels;
+}
+
+export function toggleDigital(): void {
+  ui.hideDigital = !ui.hideDigital;
+  saveFlag('hideDigital', ui.hideDigital);
+}
+
+// ---- Device controls ----
+
+export function toggleMeter(): void {
+  client.send({ type: ui.dev?.meter ? 'meter.stop' : 'meter.start' });
+}
+
+// The two functions below change what the target sees. Call them only from a
+// button's click handler: never from an effect, a timer or a reconnect.
+
+/** Connect or disconnect the target. */
+export function setPower(on: boolean): void {
+  client.send({ type: 'power.set', on });
+}
+
+/** Clear a tripped fuse, which reconnects the target. */
+export function resetFuse(): void {
+  client.send({ type: 'fuse.reset' });
+}
 
 // ---- Capture control ----
 

@@ -10,6 +10,7 @@ from fastapi import FastAPI, WebSocket
 
 from .protocol import N_CHANNELS, pack_view
 from .session import Session
+from .sim import SimDevice
 
 MAX_PX = 8192
 MAX_DURATION_S = 600.0
@@ -47,6 +48,13 @@ def create_app(session: Session) -> FastAPI:
     def health() -> dict:
         return {"ok": True, "sim": session.device.info.sim}
 
+    if isinstance(session.device, SimDevice):
+        # The simulator has no load to overdraw, so this stands in for one.
+        @app.post("/api/sim/fuse-trip")
+        def sim_fuse_trip() -> dict:
+            session.device.trip_fuse()
+            return {"ok": True}
+
     @app.websocket("/ws")
     async def ws(sock: WebSocket) -> None:
         await sock.accept()
@@ -67,14 +75,25 @@ def create_app(session: Session) -> FastAPI:
 
 
 async def _push_state(conn: Connection, session: Session, seen: int) -> None:
-    """Send `state` at 20 Hz while capturing, and once whenever a capture starts or ends."""
+    """Send `state` at 20 Hz while capturing and once whenever anything else in
+    it changes (a capture starting or ending, the fuse tripping, power being
+    cut), and send each new multimeter reading."""
+    status = session.device.status()
+    meter_seq = 0
     try:
         while True:
             await asyncio.sleep(STATE_PUSH_S)
             version = session.version
-            if session.running or version != seen:
-                seen = version
+            now = session.device.status()
+            if session.running or version != seen or now != status:
+                seen, status = version, now
                 await conn.send_json({"type": "state", "state": session.state()})
+            meter = session.meter
+            if meter is not None and meter[0] != meter_seq:
+                meter_seq, r = meter
+                await conn.send_json(
+                    {"type": "meter", "i": r.i, "v": r.v, "p": r.p, "charge": r.charge, "energy": r.energy}
+                )
     except Exception:
         return  # the socket closed under us; the receive loop handles the disconnect
 
@@ -121,10 +140,35 @@ async def _handle(conn: Connection, session: Session, text: str | None) -> None:
         elif kind == "capture.stop":
             await asyncio.to_thread(session.stop_capture)
 
+        elif kind == "meter.start":
+            await _device_call(conn, req, session.meter_start)
+
+        elif kind == "meter.stop":
+            await _device_call(conn, req, session.meter_stop)
+
+        # The next two change what the target sees. The client sends them only
+        # from a button's click handler; nothing in the backend calls them.
+        elif kind == "power.set":
+            on = msg.get("on")
+            if not isinstance(on, bool):
+                raise BadRequest("on must be a boolean")
+            await _device_call(conn, req, session.set_power, on)
+
+        elif kind == "fuse.reset":
+            await _device_call(conn, req, session.fuse_reset)
+
         else:
             await conn.error(req, "unknown_type", f"unknown message type: {kind!r}")
     except BadRequest as e:
         await conn.error(req, "bad_request", str(e))
+
+
+async def _device_call(conn: Connection, req, fn, *args) -> None:
+    """Run a device command off the event loop; a failure becomes an `error` reply."""
+    try:
+        await asyncio.to_thread(fn, *args)
+    except Exception as e:
+        await conn.error(req, "device_error", str(e))
 
 
 def _parse_view_request(msg: dict) -> tuple[float, float, int, list[int], bool]:

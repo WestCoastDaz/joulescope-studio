@@ -17,6 +17,7 @@ SIM_CAPTURE_S = 10.0
 def main() -> int:
     parser = argparse.ArgumentParser(prog="backend", description="Joulescope Studio backend")
     parser.add_argument("--sim", action="store_true", help="use the simulated JS220 instead of hardware")
+    parser.add_argument("--device", help="driver path of the JS220 to use, such as u/js220/000123, if several are connected")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument(
@@ -24,12 +25,19 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    if not args.sim:
-        print("Hardware support arrives in Milestone 5. Run with --sim for now.", file=sys.stderr)
-        return 2
+    if args.prefill and not args.sim:
+        parser.error("--prefill needs --sim")
+    if args.sim:
+        device = SimDevice()
+    else:
+        from .js220 import JS220Device
 
-    device = SimDevice()
-    device.open()
+        device = JS220Device(path=args.device)
+    try:
+        device.open()
+    except RuntimeError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
     session = Session(device, capacity_s=SIM_CAPTURE_S)
     if args.prefill:
         session.prefill(device, SIM_CAPTURE_S)
@@ -38,6 +46,7 @@ def main() -> int:
         uvicorn.run(create_app(session), host=args.host, port=args.port)
     finally:
         session.stop_capture()
+        session.meter_stop()
         device.close()
     return 0
 

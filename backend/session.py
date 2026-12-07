@@ -5,7 +5,7 @@ from __future__ import annotations
 import queue
 import threading
 
-from .device import Device, SampleChunk
+from .device import Device, MeterReading, SampleChunk
 from .protocol import PROTOCOL_VERSION, View, channel_table
 from .pyramid import SampleStore
 from .sim import SimDevice
@@ -36,6 +36,8 @@ class Session:
         self._stop = threading.Event()
         self._running = False
         self._version = 0
+        self._meter_on = False
+        self._meter: tuple[int, MeterReading] | None = None  # (sequence number, newest reading)
 
     @property
     def running(self) -> bool:
@@ -103,6 +105,44 @@ class Session:
             self._running = False
             self._version += 1
 
+    # ---- Multimeter ----
+
+    def meter_start(self) -> None:
+        with self._control:
+            if self._meter_on:
+                return
+            self._meter = None
+            self.device.meter_start(self._on_meter)
+            self._meter_on = True
+            self._version += 1
+
+    def meter_stop(self) -> None:
+        with self._control:
+            if not self._meter_on:
+                return
+            self.device.meter_stop()
+            self._meter_on = False
+            self._version += 1
+
+    def _on_meter(self, reading: MeterReading) -> None:
+        """Device thread: keep only the newest reading for connections to pick up."""
+        seq = self._meter[0] + 1 if self._meter else 1
+        self._meter = (seq, reading)
+
+    @property
+    def meter(self) -> tuple[int, MeterReading] | None:
+        return self._meter if self._meter_on else None
+
+    # ---- Target actions. Call these only for an explicit user click. ----
+
+    def set_power(self, on: bool) -> None:
+        self.device.set_power(on)
+        self._version += 1
+
+    def fuse_reset(self) -> None:
+        self.device.fuse_reset()
+        self._version += 1
+
     def prefill(self, sim: SimDevice, duration_s: float) -> None:
         """Load a finished capture straight from the simulator's signal model."""
         store = SampleStore(self.fs, round(duration_s * self.fs))
@@ -134,7 +174,7 @@ class Session:
         room = store.capacity if store.loop else store.limit  # samples it can hold
         return {
             "wave": self._running,
-            "meter": False,
+            "meter": self._meter_on,
             **self.device.status(),
             "start_s": store.start / self.fs,
             "captured_s": n / self.fs,

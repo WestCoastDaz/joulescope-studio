@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fmtTime } from '../../lib/format';
-  import { activePair, fit, followLive, pairRange, panBy, ui, zoomBy, zoomToMarkers } from '../../lib/state.svelte';
+  import { activePair, fit, followLive, pairRange, panBy, toggleDigital, ui, zoomBy, zoomToMarkers } from '../../lib/state.svelte';
 
   const span = $derived(ui.view.t1 - ui.view.t0);
   const pair = $derived(activePair());
@@ -23,6 +23,7 @@
     <!-- Shown when the user has navigated away from a running capture. -->
     <button type="button" class="to-sel live" onclick={followLive}>Jump to live</button>
   {/if}
+  <button type="button" class="to-sel" aria-pressed={!ui.hideDigital} onclick={toggleDigital}>{ui.hideDigital ? 'Show GPI' : 'Hide GPI'}</button>
   <span class="span mono">{fmtTime(span)} / view</span>
   <div class="spacer"></div>
   <span class="hint">Scroll to zoom · Drag to pan · Shift-drag to measure · M for marker</span>

@@ -28,8 +28,22 @@ uv run pytest                 # backend
 cd frontend && npm run check  # types
 ```
 
+## Run (JS220)
+
+```sh
+uv run python -m backend
+```
+
+This opens the connected JS220 (use `--device u/js220/<serial>` if there are several). Quit the official Joulescope UI first: only one program can hold the instrument.
+
+Opening keeps the instrument's present settings and never changes whether the target is powered. The target is only disconnected or reconnected when you click **Cut power**, **Restore power** or the fuse **Reset**. A freshly plugged-in JS220 starts with its current path off, so expect to click **Restore power** once.
+
+The driver topics in use are listed in `docs/driver-topics.md`.
+
+With `--sim`, `curl -X POST localhost:8000/api/sim/fuse-trip` trips the simulated fuse.
+
 ## Status
 
-Milestones 1 to 3: simulator backend, frontend shell, live capture with Start/Stop (fixed length or looping), the timeline engine (min/max pyramid, zoom, pan, fit, overview), and draggable timing markers with measurements. The WebSocket format is in `docs/protocol.md`.
+Milestones 1 to 5: simulator backend, frontend shell, live capture with Start/Stop (fixed length or looping), the timeline engine (min/max pyramid, zoom, pan, fit, overview), draggable timing markers with measurements, and device controls on the simulator and a real JS220 (multimeter, cut/restore power, fuse status and reset). The WebSocket format is in `docs/protocol.md`.
 
 Add `--prefill` to the backend command to start with a finished 10 s capture already loaded.

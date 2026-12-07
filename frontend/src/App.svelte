@@ -13,7 +13,7 @@
 
 <div class="app">
   <TopBar />
-  {#if ui.meterOpen}
+  {#if ui.dev?.meter}
     <MultimeterRow />
   {/if}
   <div class="body">

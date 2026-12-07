@@ -14,7 +14,7 @@ import time
 
 import numpy as np
 
-from .device import ChunkCallback, DeviceInfo, SampleChunk
+from .device import METER_HZ, ChunkCallback, DeviceInfo, MeterCallback, MeterReading, SampleChunk
 
 
 def signal_model(sample_id: int, n: int, fs: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -69,9 +69,23 @@ class SimDevice:
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._lock = threading.Lock()
+        self._meter: threading.Thread | None = None
+        self._meter_stop = threading.Event()
+        self._power = True
+        self._fuse_tripped = False
+
+    @property
+    def _target_on(self) -> bool:
+        return self._power and not self._fuse_tripped
 
     def generate(self, sample_id: int, n: int) -> SampleChunk:
+        """Samples of the signal model. A disconnected target draws nothing and
+        its outputs sit low; the supply voltage is still there."""
         i, v, gpi = signal_model(sample_id, n, self.info.sample_rate)
+        if not self._target_on:
+            i = np.zeros(n, dtype=np.float32)
+            v = np.full(n, 3.3, dtype=np.float32)
+            gpi = np.zeros(n, dtype=np.uint8)
         return SampleChunk(sample_id, i, v, gpi)
 
     def open(self) -> None:
@@ -79,6 +93,7 @@ class SimDevice:
 
     def close(self) -> None:
         self.stop()
+        self.meter_stop()
 
     def start(self, on_chunk: ChunkCallback) -> None:
         with self._lock:
@@ -99,10 +114,61 @@ class SimDevice:
 
     def status(self) -> dict:
         return {
-            "power": True,
-            "fuse": {"tripped": False, "threshold_a": 1.0, "duration_s": 0.01},
-            "range": "auto",
+            "present": True,
+            "power": self._power,
+            "fuse": {
+                "supported": True,
+                "enabled": True,
+                "builtin": True,
+                "tripped": self._fuse_tripped,
+                "tripped_names": ["fuse 1"] if self._fuse_tripped else [],
+                "threshold_a": 1.0,
+                "duration_s": 0.01,
+            },
+            "range": "auto" if self._power else "off",
+            "dropped": 0,
         }
+
+    def set_power(self, on: bool) -> None:
+        self._power = bool(on)
+
+    def fuse_reset(self) -> None:
+        self._fuse_tripped = False
+
+    def trip_fuse(self) -> None:
+        """Simulator only: pretend the target drew too much, for trying the reset."""
+        self._fuse_tripped = True
+
+    def meter_start(self, on_reading: MeterCallback) -> None:
+        with self._lock:
+            if self._meter is not None:
+                raise RuntimeError("multimeter already running")
+            self._meter_stop.clear()
+            self._meter = threading.Thread(target=self._run_meter, args=(on_reading,), name="sim-meter", daemon=True)
+            self._meter.start()
+
+    def meter_stop(self) -> None:
+        with self._lock:
+            thread, self._meter = self._meter, None
+            if thread is not None:
+                self._meter_stop.set()
+                thread.join()
+
+    def _run_meter(self, on_reading: MeterCallback) -> None:
+        """Every interval, average the samples of that interval at full rate."""
+        fs = self.info.sample_rate
+        n = fs // METER_HZ
+        done = 0
+        charge = energy = 0.0
+        while not self._meter_stop.wait(1 / METER_HZ):
+            chunk = self.generate(done, n)
+            done += n
+            i = chunk.i.astype(np.float64)
+            v = chunk.v.astype(np.float64)
+            p = i * v
+            charge += float(i.sum()) / fs
+            energy += float(p.sum()) / fs
+            on_reading(MeterReading(float(i.mean()), float(v.mean()), float(p.mean()), charge, energy))
 
     def _run(self, on_chunk: ChunkCallback) -> None:
         """Emit whole chunks paced against the wall clock, starting at sample 0."""

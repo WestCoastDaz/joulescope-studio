@@ -21,9 +21,29 @@ export interface ChannelInfo {
 export interface DeviceState {
   wave: boolean;
   meter: boolean;
-  power: boolean;
-  fuse: { tripped: boolean; threshold_a: number; duration_s: number };
+  /** False once a real device has been unplugged. */
+  present: boolean;
+  /** Whether the target is connected; null if the instrument has not said. */
+  power: boolean | null;
+  fuse: {
+    /** False on firmware too old to have a fuse. */
+    supported: boolean;
+    /** Whether any fuse is armed. */
+    enabled: boolean;
+    /** Whether the instrument's own range or max fuse is armed. */
+    builtin: boolean;
+    tripped: boolean;
+    /** Which fuses have tripped, such as "max fuse". */
+    tripped_names: string[];
+    /** Trip threshold in amperes and time constant in seconds of the armed
+     *  user-configured fuse; null when only the built-in fuses are armed. */
+    threshold_a: number | null;
+    duration_s: number | null;
+  };
+  /** Current range mode: auto, off, manual or unknown. */
   range: string;
+  /** Samples filled in for data lost on the way from the device. */
+  dropped: number;
   /** Oldest time still held. Above zero once a looping capture has wrapped. */
   start_s: number;
   /** Time of the newest sample, counted from the start of the capture. */
@@ -75,7 +95,18 @@ export interface StatsResult {
   p_max: number | null;
 }
 
-export type ServerMessage = HelloMessage | StateMessage | ErrorMessage | StatsResult;
+/** One multimeter update: averages over the last half second, and charge and
+ *  energy since the multimeter started. */
+export interface MeterMessage {
+  type: 'meter';
+  i: number;
+  v: number;
+  p: number;
+  charge: number;
+  energy: number;
+}
+
+export type ServerMessage = HelloMessage | StateMessage | ErrorMessage | StatsResult | MeterMessage;
 
 export interface ChannelData {
   kind: 'analog' | 'digital';

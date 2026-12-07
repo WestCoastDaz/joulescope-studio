@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ViewFrame } from '../../lib/protocol';
-  import { beginMeasure, client, dropMarker, extent, fit, panBy, setView, ui, zoomAt, zoomBy, type MarkerPair } from '../../lib/state.svelte';
+  import { beginMeasure, client, dropMarker, extent, fit, panBy, setView, ui, visibleChannels, zoomAt, zoomBy, type MarkerPair } from '../../lib/state.svelte';
   import ChannelRow from './ChannelRow.svelte';
   import MarkerOverlay from './MarkerOverlay.svelte';
   import TimelineHeader from './TimelineHeader.svelte';
@@ -23,8 +23,9 @@
   // onto the new view, so panning and zooming respond immediately and sharpen
   // a moment later.
   $effect(() => {
-    if (!ui.connected || px <= 0 || ui.channels.length === 0) return;
-    const ids = ui.channels.map((c) => c.id);
+    // Hidden channels are not requested at all.
+    const ids = visibleChannels().map((c) => c.id);
+    if (!ui.connected || px <= 0 || ids.length === 0) return;
     const width = px;
     let alive = true;
     let busy = false;
@@ -170,7 +171,7 @@
     <!-- Mouse navigation; every action also has a key and a toolbar button. -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="rows" class:dragging bind:this={rows} {onwheel} {onpointerdown} {onpointermove} {onpointerup} onpointercancel={onpointerup} onpointerleave={() => (hover = null)}>
-      {#each ui.channels as channel (channel.id)}
+      {#each visibleChannels() as channel (channel.id)}
         <ChannelRow {channel} {frame} />
       {/each}
       <MarkerOverlay bind:width={traceW} />

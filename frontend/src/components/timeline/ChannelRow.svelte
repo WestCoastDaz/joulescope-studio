@@ -2,6 +2,7 @@
   import { DASH, fmtCurrent, fmtPower, fmtVoltage } from '../../lib/format';
   import type { ChannelInfo, ViewFrame } from '../../lib/protocol';
   import { rowLayout, ui } from '../../lib/state.svelte';
+  import { autoRange } from '../../render/autoscale';
   import TraceCanvas from './TraceCanvas.svelte';
 
   let { channel, frame }: { channel: ChannelInfo; frame: ViewFrame | null } = $props();
@@ -9,6 +10,14 @@
   const layout = $derived(rowLayout(channel));
   const analog = $derived(channel.kind === 'analog');
   const format = $derived(channel.key === 'i' ? fmtCurrent : channel.key === 'v' ? fmtVoltage : fmtPower);
+
+  // Analog rows scale to what is in view; the layout's range is the fallback
+  // before any data arrives. The smallest spans keep noise from filling a row.
+  const MIN_SPAN: Record<string, number> = { i: 1e-6, v: 0.01, p: 1e-6 };
+  const scale = $derived((analog && autoRange(frame, channel.id, MIN_SPAN[channel.key] ?? 1e-6)) || layout);
+  const rangeText = $derived(
+    scale === layout ? layout.range : `${format(scale.lo)} to ${format(scale.hi)}`,
+  );
 
   // The label shows the average over the visible window.
   const value = $derived.by(() => {
@@ -33,7 +42,7 @@
       <span class="name">{channel.name}</span>
       {#if analog}
         <span class="value mono" style:color={channel.color}>{value}</span>
-        <span class="range">{layout.range}</span>
+        <span class="range">{rangeText}</span>
       {/if}
     </div>
   </div>
@@ -43,8 +52,8 @@
       channelId={channel.id}
       t0={ui.view.t0}
       t1={ui.view.t1}
-      lo={layout.lo}
-      hi={layout.hi}
+      lo={scale.lo}
+      hi={scale.hi}
       color={channel.color}
       fillAlpha={analog ? 0.18 : 0.22}
     />
