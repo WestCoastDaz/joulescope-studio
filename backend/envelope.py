@@ -1,4 +1,4 @@
-"""Per-pixel min/max/mean of a time window.
+"""Per-pixel min/max/mean/standard deviation of a time window.
 
 This is the brute-force reference: it reduces the raw samples on every request,
 with bin edges on exact sample boundaries. The app answers view requests from the
@@ -58,13 +58,17 @@ def compute_view(
     channels = []
     for cid in channel_ids:
         if cid in analog:
-            lo, hi, mean = empty(), empty(), empty()
+            lo, hi, mean, std = empty(), empty(), empty(), empty()
             if starts is not None:
                 data = analog[cid]
                 lo[first : last + 1] = reduce(np.minimum, data)
                 hi[first : last + 1] = reduce(np.maximum, data)
-                mean[first : last + 1] = reduce(np.add, data, np.float64) / counts
-            channels.append(ChannelPlanes(cid, KIND_ANALOG, [lo, hi, mean]))
+                m = reduce(np.add, data, np.float64) / counts
+                mean[first : last + 1] = m
+                # Population standard deviation, centred first so it is exact.
+                d = data[base:end].astype(np.float64) - np.repeat(m, counts)
+                std[first : last + 1] = np.sqrt(np.add.reduceat(d * d, starts) / counts)
+            channels.append(ChannelPlanes(cid, KIND_ANALOG, [lo, hi, mean, std]))
         else:
             lo, hi = empty(), empty()
             if starts is not None:
@@ -93,7 +97,7 @@ def _raw_view(analog, gpi, fs, t0, t1, n, channel_ids) -> View:
     for cid in channel_ids:
         if cid in analog:
             a = place(analog[cid][lo:hi])
-            channels.append(ChannelPlanes(cid, KIND_ANALOG, [a, a, a]))
+            channels.append(ChannelPlanes(cid, KIND_ANALOG, [a, a, a, np.where(np.isnan(a), a, np.float32(0))]))
         else:
             d = place((gpi[lo:hi] >> (cid - CH_GPI0)) & 1)
             channels.append(ChannelPlanes(cid, KIND_DIGITAL, [d, d]))

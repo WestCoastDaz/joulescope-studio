@@ -205,11 +205,11 @@ Little-endian. Every section is a multiple of 4 bytes, so the planes can be read
 | 32 | `n_ch` × 4 bytes | channel table: u8 channel id, u8 kind (0 analog, 1 digital), u16 reserved |
 | 32 + 4·`n_ch` | float32 planes | `n_bins` values each, in table order |
 
-Planes per channel: analog has `min`, `max`, `mean`; digital has `min`, `max` (values 0 or 1).
+Planes per channel: analog has `min`, `max`, `mean`, `std` (the standard deviation of the samples in the bin); digital has `min`, `max` (values 0 or 1).
 
 - With `dt = (t1 − t0) / n_bins`, bin `k` covers `[t0 + k·dt, t0 + (k+1)·dt)`.
 - Bins with no captured samples are NaN.
 - Bins are built from whole entries of the min/max pyramid, so a bin's edges can sit up to one entry (always less than one bin) away from the exact boundary. Extremes are never lost: every sample in the window lands in some bin.
 - While a capture is running, the last few samples (less than one bin's worth) may not appear until their pyramid entry is complete.
-- **Raw mode:** when the request asks for one sample per pixel or finer, `n_bins` is the number of samples in the window (fewer than `px`), `t0`/`t1` are snapped outward to sample boundaries, and bin `k` is the single sample at `t0 + k·dt`. In this mode `min = max = mean`.
+- **Raw mode:** when the request asks for one sample per pixel or finer, `n_bins` is the number of samples in the window (fewer than `px`), `t0`/`t1` are snapped outward to sample boundaries, and bin `k` is the single sample at `t0 + k·dt`. In this mode `min = max = mean` and `std` is 0.
 - Power is I × V computed per sample before any reduction.

@@ -14,7 +14,7 @@
   // Analog rows scale to what is in view; the layout's range is the fallback
   // before any data arrives. The smallest spans keep noise from filling a row.
   const MIN_SPAN: Record<string, number> = { i: 1e-6, v: 0.01, p: 1e-6 };
-  const scale = $derived((analog && autoRange(frame, channel.id, MIN_SPAN[channel.key] ?? 1e-6)) || layout);
+  const scale = $derived((analog && autoRange(frame, channel.id, MIN_SPAN[channel.key] ?? 1e-6, ui.minMax === 'off')) || layout);
   const rangeText = $derived(
     scale === layout ? layout.range : `${format(scale.lo)} to ${format(scale.hi)}`,
   );
@@ -56,6 +56,9 @@
       hi={scale.hi}
       color={channel.color}
       fillAlpha={analog ? 0.18 : 0.22}
+      grid={ui.hideGrid ? 'none' : analog ? 'both' : 'time'}
+      {format}
+      mode={analog ? ui.minMax : 'envelope'}
     />
   </div>
 </div>

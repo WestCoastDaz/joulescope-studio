@@ -35,11 +35,14 @@ def assert_views_equal(got, want):
     assert (got.t0, got.t1, got.n_bins, got.raw) == (want.t0, want.t1, want.n_bins, want.raw)
     for g, w in zip(got.channels, want.channels, strict=True):
         assert (g.channel_id, g.kind) == (w.channel_id, w.kind)
-        lo, hi, *mean = g.planes
+        lo, hi, *rest = g.planes
         assert np.array_equal(lo, w.planes[0], equal_nan=True)
         assert np.array_equal(hi, w.planes[1], equal_nan=True)
-        if mean:
-            assert np.allclose(mean[0], w.planes[2], rtol=1e-5, equal_nan=True)
+        if rest:
+            mean, std = rest
+            assert np.allclose(mean, w.planes[2], rtol=1e-5, equal_nan=True)
+            scale = np.nanmax(w.planes[3]) if np.isfinite(w.planes[3]).any() else 1.0
+            assert np.allclose(std, w.planes[3], rtol=1e-3, atol=1e-5 * scale, equal_nan=True)
 
 
 def test_level_plan():
@@ -81,7 +84,7 @@ def test_single_sample_spike_is_visible_at_every_zoom(px):
     fill(store, i, np.ones(n, np.float32), np.zeros(n, np.uint8), chunk=250_000)
     store.finish()
 
-    lo, hi, mean = store.view(0.0, 3.0, px, [CH_CURRENT]).channels[0].planes
+    lo, hi, mean, _std = store.view(0.0, 3.0, px, [CH_CURRENT]).channels[0].planes
     where = np.flatnonzero(hi == 0.5)
     assert len(where) == 1
     assert abs(int(where[0]) - spike * px // n) <= 1  # within a bin of its true place
@@ -94,7 +97,7 @@ def test_unaligned_views_preserve_extremes_and_average():
     store = SampleStore(1, N)
     fill(store, i, v, gpi)
     store.finish()
-    lo, hi, mean = store.view(0, N, 777, [CH_CURRENT]).channels[0].planes
+    lo, hi, mean, _std = store.view(0, N, 777, [CH_CURRENT]).channels[0].planes
     assert lo.min() == i.min() and hi.max() == i.max()
     assert np.all(lo <= mean) and np.all(mean <= hi)
     assert mean.mean() == pytest.approx(i.mean(), rel=1e-3)
@@ -162,3 +165,23 @@ def test_empty_store():
     view = store.view(0.0, 10.0, 100, ALL)
     assert all(np.isnan(p).all() and len(p) == 100 for c in view.channels for p in c.planes)
     assert np.isnan(store.view(0.0, 0.01, 100, [CH_CURRENT]).channels[0].planes[0]).all()
+
+
+def test_std_of_known_signals():
+    fs, n = 1_000_000, 1_000_000
+    # A square wave between 1 and 3 mA has a standard deviation of exactly 1 mA.
+    i = np.where(np.arange(n) % 2 == 0, 1e-3, 3e-3).astype(np.float32)
+    # 2 mV of ripple on 3.3 V: small against the level, so rounding would hide it
+    # if the variance were taken from a mean of squares.
+    v = (3.3 + 2e-3 * np.sin(2 * np.pi * np.arange(n) / 1000)).astype(np.float32)
+    store = SampleStore(fs, n)
+    fill(store, i, v, np.zeros(n, np.uint8), chunk=77_777)
+    store.finish()
+    for px in (1, 10, 500, 5000):
+        view = store.view(0.0, 1.0, px, [CH_CURRENT, CH_VOLTAGE])
+        assert view.channels[0].planes[3] == pytest.approx(1e-3, rel=1e-4)
+        if px <= 10:  # bins that hold many whole ripple cycles
+            assert view.channels[1].planes[3] == pytest.approx(2e-3 / np.sqrt(2), rel=1e-3)
+    constant = SampleStore(fs, n)
+    fill(constant, np.full(n, 1e-3, np.float32), np.full(n, 3.3, np.float32), np.zeros(n, np.uint8))
+    assert not constant.view(0.0, 1.0, 100, [CH_CURRENT, CH_VOLTAGE]).channels[1].planes[3].any()

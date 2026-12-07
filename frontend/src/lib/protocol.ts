@@ -138,6 +138,7 @@ export interface ChannelData {
   min: Float32Array;
   max: Float32Array;
   mean?: Float32Array; // analog only
+  std?: Float32Array; // analog only: standard deviation of the samples in each bin
 }
 
 /** Envelopes for [t0, t1). Bin k spans dt = (t1 - t0) / nBins starting at t0 + k*dt;
@@ -182,7 +183,7 @@ export function decodeView(buf: ArrayBuffer): ViewFrame {
     channels.set(
       id,
       analog
-        ? { kind: 'analog', min: plane(), max: plane(), mean: plane() }
+        ? { kind: 'analog', min: plane(), max: plane(), mean: plane(), std: plane() }
         : { kind: 'digital', min: plane(), max: plane() },
     );
   }

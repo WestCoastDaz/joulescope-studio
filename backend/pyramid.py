@@ -2,7 +2,8 @@
 
 `SampleStore` keeps the raw samples (I, V, P, GPI) in a ring and, above them, a
 pyramid of pre-reduced levels. Level k holds one entry per `reductions[k]` raw
-samples: min, max and mean for the analog signals, AND and OR for the GPI bits.
+samples: min, max, mean and variance for the analog signals, AND and OR for the
+GPI bits.
 The first level reduces by 16 and each further level by 4, so the pyramid costs
 about a quarter of the raw analog storage.
 
@@ -30,15 +31,26 @@ LEVEL_FACTOR = 4
 TOP_LEVEL_MAX_ENTRIES = 2048  # stop adding levels once one is this small
 _STATS_BLOCK = 1 << 20  # samples read at a time when computing statistics
 
+# Each reducer gets every plane's child entries, as blocks of one parent each,
+# and returns its own plane's parent entries.
+#
+# Variance is kept per entry and combined by the law of total variance: the
+# variance of a parent is the mean of its children's variances plus the variance
+# of their means. Subtracting before squaring keeps small ripple on a large
+# level (millivolts on 3.3 V) from being lost to rounding, which a stored mean
+# of squares would not. At the bottom the children are the raw samples, whose
+# own variance is zero.
 _ANALOG_REDUCERS = (
-    lambda a: a.min(axis=1),
-    lambda a: a.max(axis=1),
-    lambda a: a.mean(axis=1, dtype=np.float64).astype(np.float32),
+    lambda b: b[0].min(axis=1),
+    lambda b: b[1].max(axis=1),
+    lambda b: b[2].mean(axis=1, dtype=np.float64).astype(np.float32),
+    lambda b: (b[3].mean(axis=1, dtype=np.float64) + b[2].var(axis=1, dtype=np.float64)).astype(np.float32),
 )
 _DIGITAL_REDUCERS = (
-    lambda a: np.bitwise_and.reduce(a, axis=1),
-    lambda a: np.bitwise_or.reduce(a, axis=1),
+    lambda b: np.bitwise_and.reduce(b[0], axis=1),
+    lambda b: np.bitwise_or.reduce(b[1], axis=1),
 )
+_VARIANCE = 3  # index of the analog variance plane
 
 
 def plan_reductions(samples: int) -> list[int]:
@@ -75,8 +87,8 @@ def _ring_read(ring: np.ndarray, a: int, b: int) -> np.ndarray:
 
 class _Pyramid:
     """The reduced levels of one signal. Each level has one ring per plane
-    (min/max/mean, or and/or) and a carry of child entries that do not yet make
-    up a whole block."""
+    (min/max/mean/variance, or and/or) and a carry of child entries that do not
+    yet make up a whole block."""
 
     def __init__(self, capacity: int, reductions: list[int], dtype, reducers):
         self.reductions = reductions
@@ -89,23 +101,26 @@ class _Pyramid:
         """Feed new raw samples up through every level. With `flush`, partial
         blocks are written out as entries too (used once, when a capture ends)."""
         planes = [raw] * len(self.reducers)
+        if len(planes) > _VARIANCE:
+            planes[_VARIANCE] = np.zeros(len(raw), dtype=raw.dtype)  # a single sample has no spread
         below = 1
         for k, red in enumerate(self.reductions):
             planes = self._reduce(k, planes, red // below, flush)
             below = red
 
     def _reduce(self, k: int, planes: list[np.ndarray], factor: int, flush: bool) -> list[np.ndarray]:
+        # Every plane's carry has the same length, so the blocks line up.
+        bufs = [np.concatenate([c, p]) if len(c) else p for c, p in zip(self._carry[k], planes)]
+        whole = len(bufs[0]) // factor * factor
+        blocks = [buf[:whole].reshape(-1, factor) for buf in bufs]
+        rests = [buf[whole:] for buf in bufs]
+        tail = [rest[None, :] for rest in rests] if flush and len(rests[0]) else None
         out = []
         for j, reducer in enumerate(self.reducers):
-            carry = self._carry[k][j]
-            buf = np.concatenate([carry, planes[j]]) if len(carry) else planes[j]
-            whole = len(buf) // factor * factor
-            new = reducer(buf[:whole].reshape(-1, factor))
-            rest = buf[whole:]
-            if flush and len(rest):
-                new = np.concatenate([new, reducer(rest[None, :])])
-                rest = rest[:0]
-            self._carry[k][j] = rest.copy()
+            new = reducer(blocks)
+            if tail is not None:
+                new = np.concatenate([new, reducer(tail)])
+            self._carry[k][j] = rests[j][:0].copy() if tail is not None else rests[j].copy()
             # Data goes in before the count moves, so a reader never sees unwritten entries.
             _ring_write(self.levels[k][j], self.counts[k], new)
             out.append(new)
@@ -289,7 +304,7 @@ class SampleStore:
             return np.full(px, np.nan, dtype=np.float32)
 
         if len(filled) == 0:
-            planes = {cid: [empty() for _ in range(3 if cid in self._raw else 2)] for cid in channel_ids}
+            planes = {cid: [empty() for _ in range(4 if cid in self._raw else 2)] for cid in channel_ids}
             return View(
                 t0,
                 t1,
@@ -314,11 +329,20 @@ class SampleStore:
         for cid in channel_ids:
             if cid in self._raw:
                 pyramid, ring = self._analog[cid], self._raw[cid]
-                lo, hi, mean = empty(), empty(), empty()
+                lo, hi, mean, std = empty(), empty(), empty(), empty()
                 lo[run] = np.minimum.reduceat(entries(pyramid, ring, 0), starts)
                 hi[run] = np.maximum.reduceat(entries(pyramid, ring, 1), starts)
+                # Total variance of a bin: spread of its entries' means, plus
+                # the mean of their own variances (zero for raw samples).
+                m = entries(pyramid, ring, 2).astype(np.float64)
+                m -= m.mean()  # centred, so the squares below keep their precision
+                bin_mean = np.add.reduceat(m, starts) / counts
+                var = np.add.reduceat(m * m, starts) / counts - bin_mean * bin_mean
+                if level:
+                    var += np.add.reduceat(entries(pyramid, ring, _VARIANCE), starts, dtype=np.float64) / counts
                 mean[run] = np.add.reduceat(entries(pyramid, ring, 2), starts, dtype=np.float64) / counts
-                channels.append(ChannelPlanes(cid, KIND_ANALOG, [lo, hi, mean]))
+                std[run] = np.sqrt(np.maximum(var, 0.0))
+                channels.append(ChannelPlanes(cid, KIND_ANALOG, [lo, hi, mean, std]))
             else:
                 if gpi_and is None:
                     gpi_and = np.bitwise_and.reduceat(entries(self._digital, self._gpi, 0), starts)
@@ -347,7 +371,7 @@ class SampleStore:
         for cid in channel_ids:
             if cid in self._raw:
                 a = place(_ring_read(self._raw[cid], lo, hi))
-                channels.append(ChannelPlanes(cid, KIND_ANALOG, [a, a, a]))
+                channels.append(ChannelPlanes(cid, KIND_ANALOG, [a, a, a, np.where(np.isnan(a), a, np.float32(0))]))
             else:
                 d = place((_ring_read(self._gpi, lo, hi) >> (cid - CH_GPI0)) & 1)
                 channels.append(ChannelPlanes(cid, KIND_DIGITAL, [d, d]))

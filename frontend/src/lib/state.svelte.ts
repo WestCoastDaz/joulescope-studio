@@ -52,6 +52,31 @@ function loadFlag(key: string): boolean {
     return false;
   }
 }
+/** How the analog rows show each bin's extremes, as in the official Joulescope UI. */
+export type MinMaxMode = 'off' | 'lines' | 'fill1' | 'fill2';
+export const MIN_MAX_MODES: { value: MinMaxMode; label: string; hint: string }[] = [
+  { value: 'off', label: 'Off', hint: 'Average only' },
+  { value: 'lines', label: 'Lines', hint: 'Average, with min and max as lines' },
+  { value: 'fill1', label: 'Fill 1', hint: 'Average, with the min to max range shaded' },
+  { value: 'fill2', label: 'Fill 2', hint: 'Fill 1 plus a darker band of one standard deviation' },
+];
+function loadMinMax(): MinMaxMode {
+  try {
+    const saved = localStorage.getItem('joulescope.minMax');
+    return MIN_MAX_MODES.find((m) => m.value === saved)?.value ?? 'fill2';
+  } catch {
+    return 'fill2';
+  }
+}
+export function setMinMax(mode: MinMaxMode): void {
+  ui.minMax = mode;
+  try {
+    localStorage.setItem('joulescope.minMax', mode);
+  } catch {
+    // not remembered; nothing else to do
+  }
+}
+
 function saveFlag(key: string, on: boolean): void {
   try {
     localStorage.setItem(`joulescope.${key}`, on ? '1' : '0');
@@ -81,6 +106,8 @@ export const ui = $state({
 
   /** Hide the GPI rows. Remembered in this browser. */
   hideDigital: loadFlag('hideDigital'),
+  hideGrid: loadFlag('hideGrid'),
+  minMax: loadMinMax(),
 
   tab: 'meas' as PanelTab,
   /** Newest multimeter reading; null until the first one after it starts. */
@@ -240,6 +267,11 @@ export function visibleChannels(): ChannelInfo[] {
 export function toggleDigital(): void {
   ui.hideDigital = !ui.hideDigital;
   saveFlag('hideDigital', ui.hideDigital);
+}
+
+export function toggleGrid(): void {
+  ui.hideGrid = !ui.hideGrid;
+  saveFlag('hideGrid', ui.hideGrid);
 }
 
 // ---- Device controls ----

@@ -42,6 +42,25 @@ The driver topics in use are listed in `docs/driver-topics.md`.
 
 With `--sim`, `curl -X POST localhost:8000/api/sim/fuse-trip` trips the simulated fuse.
 
+## macOS app
+
+`packaging/build-mac.sh` builds `dist/Joulescope Studio.app`: the backend and
+the built frontend in one native window (pywebview, bundled with PyInstaller).
+It needs `uv` and `npm`. The app opens the JS220 at launch; if it cannot, it
+offers to try again or to use the simulator.
+
+To run the same thing from a checkout without bundling:
+
+```
+(cd frontend && npm run build)
+uv run --group desktop python -m backend.desktop [--sim]
+```
+
+The app is not signed or notarised, so it runs on the Mac that built it.
+Another Mac will refuse to open a copy until it is signed.
+
+See [docs/building-macos.md](docs/building-macos.md) for requirements, options and limits.
+
 ## Status
 
 All seven milestones: simulator backend, frontend shell, live capture with Start/Stop (fixed length or looping), the timeline engine (min/max pyramid, zoom, pan, fit, overview), draggable timing markers with measurements, and device controls on the simulator and a real JS220 (multimeter, cut/restore power, fuse status and reset), and triggers (GPI edge and current level conditions, pre-trigger, single or repeat), and files (Open and Save in JLS format, compatible with the official Joulescope UI, and CSV export of the range between a marker pair). The WebSocket format is in `docs/protocol.md`.

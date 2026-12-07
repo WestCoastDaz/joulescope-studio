@@ -10,7 +10,7 @@ import numpy as np
 PROTOCOL_VERSION = 1
 
 MAGIC = b"JSV1"
-KIND_ANALOG = 0  # planes: min, max, mean
+KIND_ANALOG = 0  # planes: min, max, mean, std
 KIND_DIGITAL = 1  # planes: min, max
 FLAG_RAW = 1  # each bin is one sample
 
@@ -20,7 +20,7 @@ N_CHANNELS = 7
 
 _HEADER = struct.Struct("<4sIddIHH")  # magic, req, t0, t1, n_bins, n_ch, flags
 _ENTRY = struct.Struct("<BBH")  # channel id, kind, reserved
-_PLANES = {KIND_ANALOG: 3, KIND_DIGITAL: 2}
+_PLANES = {KIND_ANALOG: 4, KIND_DIGITAL: 2}
 
 
 @dataclass(frozen=True)

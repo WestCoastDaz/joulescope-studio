@@ -16,13 +16,13 @@ from backend.protocol import (
 
 def test_view_frame_round_trip():
     n = 5
-    a = [np.arange(n, dtype=np.float32) + k for k in range(3)]
+    a = [np.arange(n, dtype=np.float32) + k for k in range(4)]
     a[2][1] = np.nan
     d = [np.zeros(n, dtype=np.float32), np.ones(n, dtype=np.float32)]
     view = View(1.25, 2.5, n, False, [ChannelPlanes(0, KIND_ANALOG, a), ChannelPlanes(4, KIND_DIGITAL, d)])
 
     buf = pack_view(77, view)
-    assert len(buf) == 32 + 2 * 4 + 5 * n * 4
+    assert len(buf) == 32 + 2 * 4 + 6 * n * 4
     assert buf[:4] == b"JSV1"
     assert struct.unpack_from("<I", buf, 4) == (77,)
 

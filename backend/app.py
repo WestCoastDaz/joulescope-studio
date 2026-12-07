@@ -13,6 +13,7 @@ import time
 from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import FileResponse, StreamingResponse
 from starlette.background import BackgroundTask
+from starlette.staticfiles import StaticFiles
 
 from . import files
 from .protocol import N_CHANNELS, pack_view
@@ -49,7 +50,8 @@ class Connection:
         await self.send_json({"type": "error", "req": req, "code": code, "message": message})
 
 
-def create_app(session: Session) -> FastAPI:
+def create_app(session: Session, static_dir: str | None = None) -> FastAPI:
+    """`static_dir` is the built frontend, served at / by the desktop app."""
     app = FastAPI(title="Joulescope Studio")
 
     @app.get("/api/health")
@@ -136,6 +138,9 @@ def create_app(session: Session) -> FastAPI:
         finally:
             pusher.cancel()
 
+    if static_dir:
+        # Last, so it only catches paths the API does not handle.
+        app.mount("/", StaticFiles(directory=static_dir, html=True), name="frontend")
     return app
 
 

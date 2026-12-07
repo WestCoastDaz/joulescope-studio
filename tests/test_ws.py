@@ -45,11 +45,12 @@ def test_view_request_returns_envelopes(client):
     assert req == 9
     assert (view.t0, view.t1, view.n_bins, view.raw) == (0.0, 2.0, 200, False)
     assert [c.channel_id for c in view.channels] == [0, 2, 3]
-    i_min, i_max, i_mean = view.channels[0].planes
+    i_min, i_max, i_mean, i_std = view.channels[0].planes
     # 10 ms bins: the radio bursts at 0.2 s and 1.2 s land in bins 20-21 and 120-121.
     assert i_max[20] > 11e-3 and i_max[120] > 11e-3
     assert i_max[60] < 10e-6
     assert np.all(i_min <= i_mean) and np.all(i_mean <= i_max)
+    assert i_std[20] > 1e-3 > i_std[60] >= 0  # spread is large across a burst, tiny in sleep
     # Power is I x V per sample, so its peak is close to 12 mA x ~3.19 V.
     assert 35e-3 < view.channels[1].planes[1][20] < 42e-3
     tx_max = view.channels[2].planes[1]

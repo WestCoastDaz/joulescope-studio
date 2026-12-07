@@ -1,7 +1,7 @@
 import type { ViewFrame } from '../lib/protocol';
 
 /** Round up to 1, 2 or 5 times a power of ten. */
-function niceStep(x: number): number {
+export function niceStep(x: number): number {
   const p = 10 ** Math.floor(Math.log10(x));
   const m = x / p;
   return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
@@ -12,9 +12,16 @@ function niceStep(x: number): number {
  * round numbers so the scale holds still while the data moves a little.
  * Returns null when the frame has no data for the channel.
  */
-export function autoRange(frame: ViewFrame | null, channelId: number, minSpan: number): { lo: number; hi: number } | null {
-  const data = frame?.channels.get(channelId);
+export function autoRange(
+  frame: ViewFrame | null,
+  channelId: number,
+  minSpan: number,
+  /** Fit the average alone, for when the extremes are not drawn. */
+  meanOnly = false,
+): { lo: number; hi: number } | null {
+  let data = frame?.channels.get(channelId);
   if (!data) return null;
+  if (meanOnly && data.mean) data = { ...data, min: data.mean, max: data.mean };
   let lo = Infinity;
   let hi = -Infinity;
   for (let k = 0; k < data.min.length; k++) {

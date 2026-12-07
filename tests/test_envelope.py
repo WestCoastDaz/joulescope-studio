@@ -18,7 +18,7 @@ def test_single_sample_spike_survives_decimation():
     assert (v.n_bins, v.raw) == (500, False)
     ch = v.channels[0]
     assert ch.kind == KIND_ANALOG
-    lo, hi, mean = ch.planes
+    lo, hi, mean, std = ch.planes
     assert np.flatnonzero(hi).tolist() == [61]  # 123456 // 2000
     assert hi[61] == 1.0
     assert not lo.any()
@@ -27,14 +27,14 @@ def test_single_sample_spike_survives_decimation():
 
 def test_mean_of_a_constant_is_exact():
     i = np.full(FS, 1e-3, dtype=np.float32)
-    lo, hi, mean = view(i, np.zeros(FS, dtype=np.uint8), 0.0, 1.0, 333, [CH_CURRENT]).channels[0].planes
+    lo, hi, mean, std = view(i, np.zeros(FS, dtype=np.uint8), 0.0, 1.0, 333, [CH_CURRENT]).channels[0].planes
     assert np.all(lo == np.float32(1e-3)) and np.all(hi == np.float32(1e-3))
     assert np.allclose(mean, 1e-3, rtol=1e-6)
 
 
 def test_bins_outside_the_capture_are_nan():
     i = np.ones(FS, dtype=np.float32)
-    lo, hi, mean = view(i, np.zeros(FS, dtype=np.uint8), -0.5, 1.5, 400, [CH_CURRENT]).channels[0].planes
+    lo, hi, mean, std = view(i, np.zeros(FS, dtype=np.uint8), -0.5, 1.5, 400, [CH_CURRENT]).channels[0].planes
     for plane in (lo, hi, mean):
         assert np.isnan(plane[:100]).all()
         assert (plane[100:300] == 1.0).all()
@@ -72,8 +72,9 @@ def test_raw_mode_returns_individual_samples():
 
     assert v.raw and v.n_bins == 8
     assert (v.t0, v.t1) == (512 / fs, 520 / fs)
-    lo, hi, mean = v.channels[0].planes
+    lo, hi, mean, std = v.channels[0].planes
     assert lo.tolist() == hi.tolist() == mean.tolist() == list(range(512, 520))
+    assert not std.any()
     assert v.channels[1].planes[0].tolist() == [0, 1] * 4
 
 
