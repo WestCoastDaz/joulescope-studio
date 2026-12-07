@@ -87,6 +87,8 @@ export const ui = $state({
   meter: null as MeterMessage | null,
   /** A problem the backend reported, shown in the status bar for a few seconds. */
   notice: '',
+  /** A long operation in progress, such as opening a file; empty when idle. */
+  busy: '',
 
   // The trigger is edited here and sent to the backend on every change.
   triggers: [] as TriggerCard[],
@@ -114,7 +116,14 @@ export const client = new Client({
   onState(state) {
     const wasRunning = ui.dev?.wave ?? false;
     const wasArmed = ui.dev?.armed ?? false;
+    const replaced = ui.dev !== null && ui.dev.capture_id !== state.capture_id;
     ui.dev = state;
+    if (replaced && !wasRunning && !state.wave) {
+      // A file was opened: its times have nothing to do with the old markers or view.
+      clearPairs();
+      ui.follow = false;
+      ui.view = extent();
+    }
     if (!state.meter) ui.meter = null;
     if (wasArmed && !state.armed && state.wave) {
       // The trigger fired and a new capture replaced the one on show. A
@@ -150,12 +159,76 @@ export const client = new Client({
     ui.meter = reading;
   },
   onError(message) {
-    ui.notice = message;
-    clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(() => (ui.notice = ''), 8000);
+    notify(message);
   },
 });
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Show a message in the status bar for a few seconds. */
+export function notify(message: string): void {
+  ui.notice = message;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => (ui.notice = ''), 8000);
+}
+
+// ---- Files ----
+// The backend writes and reads the files; the browser's own save and open
+// dialogs choose where they go.
+
+/** Must match MAX_CSV_ROWS in backend/files.py. */
+export const MAX_CSV_ROWS = 5_000_000;
+
+function download(url: string): void {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = ''; // the backend names the file
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+
+/** Save the capture on show as a JLS file. */
+export function saveCapture(): void {
+  download('/api/capture.jls');
+}
+
+/** Open a JLS file, replacing the capture on show. */
+export async function openCapture(file: File): Promise<void> {
+  ui.busy = `Opening ${file.name}…`;
+  try {
+    const res = await fetch(`/api/capture?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      notify(`Could not open ${file.name}: ${body.detail ?? res.statusText}`);
+      return;
+    }
+    const notes: string[] = [];
+    if (body.truncated) notes.push(`only the first ${(body.samples / body.sample_rate).toFixed(0)} s were loaded`);
+    if (body.missing?.length) notes.push(`no ${body.missing.join(', ')} in the file`);
+    if (notes.length) notify(`${file.name}: ${notes.join('; ')}`);
+  } catch {
+    notify(`Could not open ${file.name}: the backend did not answer`);
+  } finally {
+    ui.busy = '';
+  }
+}
+
+/** Samples a CSV export of the active pair would hold; 0 without a complete pair. */
+export function csvRows(): number {
+  const r = pairRange(activePair());
+  return r && ui.dev ? Math.round((r.t1 - r.t0) * ui.dev.sample_rate) : 0;
+}
+
+/** Export the raw samples between the active pair's markers as CSV. */
+export function exportCsv(): void {
+  const r = pairRange(activePair());
+  if (!r) return;
+  if (csvRows() > MAX_CSV_ROWS) {
+    notify(`CSV export is limited to ${MAX_CSV_ROWS.toLocaleString()} samples; move the markers closer together`);
+    return;
+  }
+  download(`/api/export.csv?t0=${r.t0}&t1=${r.t1}`);
+}
 
 // ---- Channels ----
 
@@ -222,7 +295,7 @@ export function extent(): { t0: number; t1: number } {
 }
 
 function minSpan(): number {
-  return MIN_SPAN_SAMPLES / (ui.device?.sample_rate ?? 1e6);
+  return MIN_SPAN_SAMPLES / (ui.dev?.sample_rate ?? ui.device?.sample_rate ?? 1e6);
 }
 
 function isRunning(): boolean {

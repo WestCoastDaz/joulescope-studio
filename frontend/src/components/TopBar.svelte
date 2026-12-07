@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fmtSampleRate } from '../lib/format';
-  import { clearTriggers, describeTrigger, resetFuse, setPower, startCapture, stopCapture, toggleMeter, ui } from '../lib/state.svelte';
+  import { openCapture, saveCapture, clearTriggers, describeTrigger, resetFuse, setPower, startCapture, stopCapture, toggleMeter, ui } from '../lib/state.svelte';
 
   // Cut/Restore power and fuse Reset change what the target sees, so each is
   // sent only from its own button's click.
@@ -39,6 +39,16 @@
     const d = fuse.duration_s;
     return `${fuse.threshold_a.toFixed(1)} A for ${d < 1 ? `${Math.round(d * 1000)} ms` : `${d.toFixed(1)} s`}`;
   });
+
+  // Files: not while a capture is being recorded.
+  const recording = $derived(waveOn && !(ui.dev?.armed ?? false));
+  const hasCapture = $derived(ui.dev ? ui.dev.captured_s > ui.dev.start_s : false);
+  let picker = $state<HTMLInputElement>();
+  function onpick(): void {
+    const file = picker?.files?.[0];
+    if (file) void openCapture(file);
+    if (picker) picker.value = ''; // so the same file can be opened again
+  }
 
   const trigChip = $derived.by(() => {
     const t = ui.triggers;
@@ -89,6 +99,12 @@
     {#if ui.triggers.length > 0}
       <button type="button" class="clear" aria-label="Remove all triggers" title="Remove all triggers" onclick={clearTriggers}>×</button>
     {/if}
+  </div>
+
+  <div class="chip files">
+    <button type="button" disabled={!ui.connected || waveOn || ui.busy !== ''} title="Open a JLS file" onclick={() => picker?.click()}>Open</button>
+    <button type="button" disabled={!ui.connected || recording || !hasCapture} title="Save this capture as a JLS file" onclick={saveCapture}>Save</button>
+    <input bind:this={picker} type="file" accept=".jls" hidden onchange={onpick} />
   </div>
 
   <div class="spacer"></div>
@@ -234,6 +250,25 @@
     border-left: 1px solid var(--border-2);
     color: var(--muted);
     font-size: 16px;
+  }
+  .files {
+    overflow: hidden;
+  }
+  .files button {
+    height: 100%;
+    padding: 0 12px;
+    background: transparent;
+    border: 0;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .files button + button {
+    border-left: 1px solid var(--border-2);
+  }
+  .files button:disabled {
+    color: var(--dim);
+    cursor: default;
   }
   .muted {
     color: var(--muted);

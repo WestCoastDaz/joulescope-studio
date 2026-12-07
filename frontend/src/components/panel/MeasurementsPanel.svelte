@@ -1,7 +1,7 @@
 <script lang="ts">
   import { DASH, fmtCurrent, fmtLife, fmtPower, fmtSI, fmtTime, fmtTimeAt } from '../../lib/format';
   import type { StatsResult } from '../../lib/protocol';
-  import { activePair, client, pairRange, ui } from '../../lib/state.svelte';
+  import { MAX_CSV_ROWS, activePair, client, csvRows, exportCsv, pairRange, ui } from '../../lib/state.svelte';
 
   /** Battery capacity used for the life estimate. A setting later. */
   const BATTERY_AH = 0.22;
@@ -53,6 +53,8 @@
     request(range.t0, range.t1);
   });
 
+  const csvCount = $derived(csvRows());
+
   const show = (v: number | null | undefined, fmt: (x: number) => string) => (v == null ? DASH : fmt(v));
 
   const rows = $derived([
@@ -81,6 +83,10 @@
     </div>
     <div class="window mono">
       {fmtTimeAt(range.t0, range.t1 - range.t0 || 1)} s → {fmtTimeAt(range.t1, range.t1 - range.t0 || 1)} s
+    </div>
+    <div class="export">
+      <button type="button" disabled={csvCount === 0 || csvCount > MAX_CSV_ROWS} onclick={exportCsv}>Export CSV</button>
+      <span class="rows">{csvCount > MAX_CSV_ROWS ? `Too long: ${csvCount.toLocaleString()} samples` : `${csvCount.toLocaleString()} samples`}</span>
     </div>
   </div>
 {:else}
@@ -133,6 +139,29 @@
     font-size: 11px;
     color: var(--muted);
     margin-top: 6px;
+  }
+  .export {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 10px;
+  }
+  .export button {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 6px;
+    background: #31363c;
+    color: var(--text);
+    border: 0;
+    font-size: 12px;
+  }
+  .export button:disabled {
+    color: var(--dim);
+    cursor: default;
+  }
+  .rows {
+    font-size: 11px;
+    color: var(--muted);
   }
   .hint {
     padding: 16px;

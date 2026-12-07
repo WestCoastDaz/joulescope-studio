@@ -5,9 +5,16 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import os
+import re
+import tempfile
+import time
 
-from fastapi import FastAPI, WebSocket
+from fastapi import FastAPI, HTTPException, Request, WebSocket
+from fastapi.responses import FileResponse, StreamingResponse
+from starlette.background import BackgroundTask
 
+from . import files
 from .protocol import N_CHANNELS, pack_view
 from .session import Session
 from .sim import SimDevice
@@ -48,6 +55,63 @@ def create_app(session: Session) -> FastAPI:
     @app.get("/api/health")
     def health() -> dict:
         return {"ok": True, "sim": session.device.info.sim}
+
+    # ---- Files. The browser saves and opens them, so they travel over HTTP. ----
+
+    @app.get("/api/capture.jls")
+    def download_jls() -> FileResponse:
+        """The capture on show as a JLS file."""
+        fd, path = tempfile.mkstemp(suffix=".jls")
+        os.close(fd)
+        try:
+            session.save_jls(path)
+        except files.FileError as e:
+            os.unlink(path)
+            raise HTTPException(409, str(e)) from e
+        except Exception:
+            os.unlink(path)
+            raise
+        name = time.strftime("joulescope-%Y%m%d-%H%M%S.jls")
+        return FileResponse(path, media_type="application/octet-stream", filename=name, background=BackgroundTask(os.unlink, path))
+
+    @app.post("/api/capture")
+    async def upload_jls(request: Request, name: str = "capture.jls") -> dict:
+        """Open a JLS file sent as the request body."""
+        fd, path = tempfile.mkstemp(suffix=".jls")
+        try:
+            with os.fdopen(fd, "wb") as out:
+                async for piece in request.stream():
+                    await asyncio.to_thread(out.write, piece)
+            loaded = await asyncio.to_thread(session.load_jls, path, re.sub(r"[^\w .()\-]", "_", name)[:120])
+        except files.FileError as e:
+            raise HTTPException(400, str(e)) from e
+        finally:
+            os.unlink(path)
+        store = loaded.store
+        return {
+            "ok": True,
+            "samples": len(store),
+            "sample_rate": store.fs,
+            "truncated": loaded.truncated,
+            "missing": loaded.missing,
+        }
+
+    @app.get("/api/export.csv")
+    def export_csv(t0: float, t1: float) -> StreamingResponse:
+        """Raw samples of [t0, t1) as CSV, one row per sample."""
+        if not (math.isfinite(t0) and math.isfinite(t1) and t1 > t0):
+            raise HTTPException(400, "t0 and t1 must be finite with t1 > t0")
+        store = session.store
+        try:
+            a, b = files.csv_range(store, t0, t1)
+        except files.FileError as e:
+            raise HTTPException(400, str(e)) from e
+        name = f"joulescope-{a / store.fs:.6f}s-{b / store.fs:.6f}s.csv"
+        return StreamingResponse(
+            files.csv_rows(store, a, b),
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        )
 
     if isinstance(session.device, SimDevice):
         # The simulator has no load to overdraw, so this stands in for one.

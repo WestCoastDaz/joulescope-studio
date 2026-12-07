@@ -63,6 +63,12 @@ export interface DeviceState {
   range: string;
   /** Samples filled in for data lost on the way from the device. */
   dropped: number;
+  /** Changes whenever a different capture goes on show. */
+  capture_id: number;
+  /** File name when the capture was opened from a file, else null. */
+  source: string | null;
+  /** Sample rate of the capture on show; an opened file may differ from the device. */
+  sample_rate: number;
   /** Oldest time still held. Above zero once a looping capture has wrapped. */
   start_s: number;
   /** Time of the newest sample, counted from the start of the capture. */

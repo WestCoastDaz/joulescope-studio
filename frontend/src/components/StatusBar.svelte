@@ -13,6 +13,7 @@
         : d.power
           ? 'Target on'
           : 'Target off';
+    if (d.source && !d.wave) return `Showing file ${d.source} · Meter ${d.meter ? 'running' : 'stopped'} · ${target}`;
     return `Waveform ${d.armed ? 'waiting for trigger' : d.wave ? 'running' : 'stopped'} · Meter ${d.meter ? 'running' : 'stopped'} · ${target}`;
   });
 </script>
@@ -23,6 +24,9 @@
   <span>Buffer {ui.dev ? `${fmtBytes(ui.dev.buffer.used)} / ${fmtBytes(ui.dev.buffer.cap)}` : DASH}</span>
   <span>Range {ui.dev?.range ?? DASH}</span>
   <span>Supply {ui.meter ? fmtVoltage(ui.meter.v) : DASH}</span>
+  {#if ui.busy}
+    <span role="status">{ui.busy}</span>
+  {/if}
   {#if ui.dev && ui.dev.dropped > 0}
     <span class="warn">{ui.dev.dropped} samples lost</span>
   {/if}

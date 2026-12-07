@@ -33,6 +33,9 @@ Channel ids: 0 current, 1 voltage, 2 power, 3–6 GPI0–3.
 ```json
 {
   "wave": false,
+  "capture_id": 3,
+  "source": null,
+  "sample_rate": 1000000,
   "armed": false,
   "trigger_s": null,
   "trigger": { "conditions": [], "combine": "any", "pre_s": 0.02, "mode": "single" },
@@ -166,6 +169,25 @@ With a trigger set, `capture.start` needs a `duration_s` (looping is refused wit
 3. At `duration_s` total length the capture ends. In `single` mode `wave` becomes false. In `repeat` mode `armed` becomes true again and the finished capture stays on show until the next trigger.
 
 `capture.stop` works at any point. `state.trigger_s` is `null` for an untriggered capture.
+
+## Files (HTTP)
+
+Files go over plain HTTP rather than the WebSocket, so the browser's own save and open dialogs can be used.
+
+| Request | Meaning |
+|---|---|
+| `GET /api/capture.jls` | The capture on show as a JLS file, sent as a download. `409` while a capture is being recorded or when there is nothing to save. |
+| `POST /api/capture?name=<file name>` | Open a JLS file: the request body is the file's bytes. Replaces the capture on show. Replies `{ok, samples, sample_rate, truncated, missing[]}`; `400` with `detail` if it cannot be read or a capture is running. |
+| `GET /api/export.csv?t0=<s>&t1=<s>` | Raw samples of `[t0, t1)` as CSV, one row per sample: `time_s,current_A,voltage_V,power_W,gpi0,gpi1,gpi2,gpi3`. `400` for an empty range or more than 5,000,000 samples. |
+
+JLS files use the official layout: one source named `<model>-<serial>` and fixed-rate signals `current`, `voltage`, `power` (float32) and `gpi[0]`..`gpi[3]` (1 bit), so they open in the official Joulescope UI and its recordings open here. On opening:
+
+- Only `current` is required. Missing signals are zeros and are listed in `missing`. Power is recomputed per sample from current and voltage.
+- Samples the file marks as skipped (NaN) become zero.
+- At most 60,000,000 samples are loaded; `truncated` says the file was longer.
+- A trigger position saved by this app is restored to `state.trigger_s`.
+
+Related state fields: `capture_id` changes whenever a different capture goes on show (a new capture, a trigger firing, a file opened); `source` is the file name of an opened file, else `null`; `sample_rate` is that of the capture on show, which for an opened file may differ from the device's.
 
 ## Binary view frame
 

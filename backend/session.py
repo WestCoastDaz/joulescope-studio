@@ -8,6 +8,7 @@ from collections import deque
 
 import numpy as np
 
+from . import files
 from .device import Device, MeterReading, SampleChunk
 from .protocol import PROTOCOL_VERSION, View, channel_table
 from .pyramid import SampleStore
@@ -45,6 +46,8 @@ class Session:
         self._stop = threading.Event()
         self._running = False
         self._version = 0
+        self._capture_id = 0  # changes whenever a different capture goes on show
+        self._source: str | None = None  # file name, when the capture came from a file
         self._trigger = TriggerConfig()
         self._armed = False  # waiting for the trigger to fire
         self._trigger_s: float | None = None  # where the trigger sits in self.store
@@ -91,8 +94,7 @@ class Session:
             chunks: queue.Queue[SampleChunk] = queue.Queue()
             stop = threading.Event()
             if store is not None:
-                self.store = store
-                self._trigger_s = None
+                self._show(store, None)
             self._armed = store is None
             self._stop = stop
             self._running = True
@@ -182,8 +184,7 @@ class Session:
         store = SampleStore(self.fs, limit)
         store.append(SampleChunk(0, i[cut:], v[cut:], gpi[cut:]))
         store.append(SampleChunk(n, chunk.i[at:], chunk.v[at:], chunk.gpi[at:]))
-        self._trigger_s = n / self.fs
-        self.store = store
+        self._show(store, n / self.fs)
         self._armed = False
         self._version += 1
         return store
@@ -233,8 +234,32 @@ class Session:
         while not store.full:
             done += store.append(sim.generate(done, self.fs))
         store.finish()
+        self._show(store, None)
+
+    def _show(self, store: SampleStore, trigger_s: float | None, source: str | None = None) -> None:
+        """Put a different capture on show."""
+        self._trigger_s = trigger_s
+        self._source = source
         self.store = store
-        self._trigger_s = None
+        self._capture_id += 1
+
+    # ---- Files ----
+
+    def save_jls(self, path: str) -> int:
+        """Write the capture on show to a JLS file. Not while one is being recorded."""
+        if self._running and not self._armed:
+            raise files.FileError("stop the capture before saving it")
+        return files.save_jls(self.store, path, self.device.info, self._trigger_s)
+
+    def load_jls(self, path: str, name: str) -> files.Loaded:
+        """Replace the capture on show with one read from a JLS file."""
+        with self._control:
+            if self._running:
+                raise files.FileError("stop the capture before opening a file")
+            loaded = files.load_jls(path)
+            self._show(loaded.store, loaded.trigger_s, name)
+            self._version += 1
+            return loaded
 
     def view(self, t0: float, t1: float, px: int, channel_ids: list[int], live: bool = False) -> View:
         """Envelopes for [t0, t1). With `live`, only the span is used: the window
@@ -243,7 +268,7 @@ class Session:
         store = self.store
         if live:
             span = t1 - t0
-            t0 = max(store.start / self.fs, len(store) / self.fs - span)
+            t0 = max(store.start / store.fs, len(store) / store.fs - span)
             t1 = t0 + span
         return store.view(t0, t1, px, channel_ids)
 
@@ -263,10 +288,13 @@ class Session:
             "trigger_s": self._trigger_s,
             "trigger": self._trigger.to_json(),
             **self.device.status(),
-            "start_s": store.start / self.fs,
-            "captured_s": n / self.fs,
+            "capture_id": self._capture_id,
+            "source": self._source,
+            "sample_rate": store.fs,  # of the capture on show; a file may differ from the device
+            "start_s": store.start / store.fs,
+            "captured_s": n / store.fs,
             "avg_current_a": store.mean_current,
-            "duration_s": None if store.loop else store.limit / self.fs,
+            "duration_s": None if store.loop else store.limit / store.fs,
             "buffer": {"used": round(cap * min(n, room) / room), "cap": cap},
         }
 

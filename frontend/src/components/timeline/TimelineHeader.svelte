@@ -90,10 +90,32 @@
   function onpointerup() {
     moving = false;
   }
+
+  // What the timeline is showing: a file, a capture being recorded, or a finished one.
+  const showing = $derived.by(() => {
+    const d = ui.dev;
+    if (!d) return null;
+    if (d.source) return { kind: 'file', text: d.source, title: `Showing file ${d.source}. This is a saved capture, not live.` };
+    if (d.captured_s <= d.start_s) return null;
+    if (d.wave && !d.armed) return { kind: 'live', text: 'Live', title: 'Recording from the device' };
+    return { kind: 'done', text: 'Stopped capture', title: 'Recorded from the device; not live' };
+  });
 </script>
 
 <div class="header">
-  <div class="range">{fmtTimeAt(t0, t1 - t0)} – {fmtTimeAt(t1, t1 - t0)} s</div>
+  <div class="range {showing?.kind ?? ''}">
+    {#if showing}
+      <div class="showing" role="status" title={showing.title}>
+        {#if showing.kind === 'file'}
+          <span class="tag">File</span>
+        {:else}
+          <span class="dot" aria-hidden="true"></span>
+        {/if}
+        <span class="name">{showing.text}</span>
+      </div>
+    {/if}
+    <div>{fmtTimeAt(t0, t1 - t0)} – {fmtTimeAt(t1, t1 - t0)} s</div>
+  </div>
   <div class="strip" bind:clientWidth={stripW}>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="overview" bind:this={strip} {onpointerdown} {onpointermove} {onpointerup} onpointercancel={onpointerup}>
@@ -123,12 +145,63 @@
     flex-shrink: 0;
     box-sizing: border-box;
     display: flex;
-    align-items: center;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
     padding: 0 12px;
     border-right: 1px solid var(--border);
     font-size: 12px;
     color: var(--muted);
     white-space: nowrap;
+  }
+  .range.file {
+    background: #1f2a3d;
+    box-shadow: inset 3px 0 0 var(--marker);
+  }
+  .showing {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tag {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--marker);
+    color: #fff;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .dot {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  .live .dot {
+    background: var(--stop);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  .live .name {
+    color: var(--bad);
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.35;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .live .dot {
+      animation: none;
+    }
   }
   .strip {
     flex: 1;
