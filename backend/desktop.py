@@ -19,6 +19,7 @@ import webview
 
 from .app import create_app
 from .session import Session
+from .settings import default_path
 from .sim import SimDevice
 
 TITLE = "Joulescope Studio"
@@ -103,7 +104,7 @@ class Launcher:
         except RuntimeError as e:
             return str(e)
         self._device = device
-        self._session = Session(device, capacity_s=CAPTURE_S)
+        self._session = Session(device, capacity_s=CAPTURE_S, settings_path=default_path())
 
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -145,7 +146,7 @@ def main() -> int:
         TITLE, js_api=launcher, width=1440, height=900, min_size=(1100, 700), background_color="#17191c", **page
     )
     try:
-        webview.start()
+        webview.start(private_mode=False)  # so view preferences are remembered
     finally:
         launcher._shutdown()
     return 0

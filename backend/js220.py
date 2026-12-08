@@ -17,15 +17,17 @@ import logging
 import math
 import queue
 import threading
+from dataclasses import replace
 
 import numpy as np
 
 from .align import StreamAligner, unpack_bits
-from .device import METER_HZ, ChunkCallback, DeviceInfo, MeterCallback, MeterReading
+from .device import METER_HZ, SAMPLE_RATES, ChunkCallback, DeviceInfo, MeterCallback, MeterReading
 
 log = logging.getLogger(__name__)
 
-SAMPLE_RATE = 1_000_000
+SAMPLE_RATE = 1_000_000  # set on open; `set_sample_rate` changes it
+FS_TOPIC = "h/fs"
 STATS_RATE = 1_000_000  # on-instrument statistics always count full-rate samples
 
 # signal name -> (streaming enable topic, data topic)
@@ -81,6 +83,7 @@ class JS220Device:
         self._driver = driver
         self._owns_driver = driver is None
         self.info = DeviceInfo(model="JS220", serial="", sample_rate=SAMPLE_RATE, sim=False)
+        self.sample_rates: tuple[int, ...] = (SAMPLE_RATE,)
 
         self._lock = threading.Lock()  # serialises start/stop and meter start/stop
         self._subs: list[tuple[str, object]] = []  # status subscriptions, kept for close
@@ -122,7 +125,12 @@ class JS220Device:
         self._present = True
         self.info = DeviceInfo(model="JS220", serial=self._path.split("/")[-1], sample_rate=SAMPLE_RATE, sim=False)
 
-        d.publish(self._topic("h/fs"), SAMPLE_RATE)  # host-side sample rate
+        d.publish(self._topic(FS_TOPIC), SAMPLE_RATE)  # host-side sample rate
+        # Offer only the rates this instrument lists for itself.
+        offered = self._options(FS_TOPIC)
+        self.sample_rates = tuple(r for r in SAMPLE_RATES if r in offered) or (SAMPLE_RATE,)
+        if SAMPLE_RATE not in self.sample_rates:
+            self.sample_rates = (SAMPLE_RATE, *self.sample_rates)
         fw = _version(d.query(self._topic("c/fw/version")))
         fpga = _version(d.query(self._topic("s/fpga/version")))
         self._fuse_supported = fw >= FUSE_MIN_VERSION and fpga >= FUSE_MIN_VERSION
@@ -264,6 +272,17 @@ class JS220Device:
 
     # ---- Streaming ----
 
+    def set_sample_rate(self, sample_rate: int) -> None:
+        """Change the rate of the analog signals. A host-side setting: the
+        instrument samples as before and the driver reduces the data."""
+        if sample_rate not in self.sample_rates:
+            raise ValueError(f"unsupported sample rate: {sample_rate}")
+        with self._lock:
+            if self._stream is not None:
+                raise RuntimeError("stop the capture before changing the sample rate")
+            self._driver.publish(self._topic(FS_TOPIC), sample_rate)
+            self.info = replace(self.info, sample_rate=sample_rate)
+
     def start(self, on_chunk: ChunkCallback) -> None:
         with self._lock:
             if self._stream is not None:
@@ -313,6 +332,7 @@ class JS220Device:
 
     def _align(self, messages: queue.Queue, stop: threading.Event, on_chunk: ChunkCallback) -> None:
         aligner = StreamAligner()
+        fs = self.info.sample_rate  # fixed while streaming
         warned: set[str] = set()
         while True:
             try:
@@ -332,10 +352,10 @@ class JS220Device:
             # The analog signals arrive at h/fs. The GPIs arrive at the full
             # 2 MHz unless the instrument's GPI filter is on; rather than change
             # that setting, keep the samples that fall on our sample times.
-            step = rate // SAMPLE_RATE if name.startswith("gpi") else 1
-            if rate != SAMPLE_RATE * step or step < 1:
+            step = rate // fs if name.startswith("gpi") else 1
+            if rate != fs * step or step < 1:
                 if name not in warned:
-                    log.error("%s arrives at %d Hz, expected %d Hz; ignoring it", name, rate, SAMPLE_RATE)
+                    log.error("%s arrives at %d Hz, expected %d Hz; ignoring it", name, rate, fs)
                     warned.add(name)
                 continue
             if name.startswith("gpi"):

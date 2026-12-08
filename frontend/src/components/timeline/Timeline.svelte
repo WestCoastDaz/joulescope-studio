@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ViewFrame } from '../../lib/protocol';
-  import { beginMeasure, client, dropMarker, extent, fit, panBy, setView, ui, visibleChannels, zoomAt, zoomBy, type MarkerPair } from '../../lib/state.svelte';
+  import { unpin, beginMeasure, client, dropMarker, extent, fit, panBy, setView, ui, visibleChannels, zoomAt, zoomBy, type MarkerPair } from '../../lib/state.svelte';
   import ChannelRow from './ChannelRow.svelte';
   import HoverReadout from './HoverReadout.svelte';
   import MarkerOverlay from './MarkerOverlay.svelte';
@@ -46,7 +46,7 @@
       const span = t1 - t0;
       // Following a running capture: the backend puts the window at the newest
       // sample and we adopt where it landed, so trace and ruler move together.
-      const live = d.wave && ui.follow;
+      const live = d.wave && ui.follow && !ui.pinLeft;
       const key = `${t0}|${t1}|${d.start_s}|${d.captured_s}`;
       if (!live && key === lastKey) return; // nothing changed since the last frame
       lastKey = key;
@@ -58,7 +58,7 @@
           frame = f;
           // Skip the view update if the user zoomed or left follow mode meanwhile.
           const sameSpan = Math.abs(ui.view.t1 - ui.view.t0 - span) <= span * 1e-9;
-          if (live && ui.follow && sameSpan) ui.view = { t0: f.t1 - span, t1: f.t1 };
+          if (live && ui.follow && !ui.pinLeft && sameSpan) ui.view = { t0: f.t1 - span, t1: f.t1 };
         })
         .catch(() => (lastKey = ''))
         .finally(() => (busy = false));
@@ -125,7 +125,7 @@
     } else if (drag) {
       const dt = (drag.x - e.clientX) * secondsPerPx();
       if (dt === 0) return;
-      ui.follow = false;
+      unpin();
       setView(drag.t0 + dt, drag.t1 + dt);
     }
   }

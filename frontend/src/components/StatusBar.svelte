@@ -21,7 +21,9 @@
 <footer>
   <span>{statusLine}</span>
   <span>Captured {ui.dev ? (ui.dev.captured_s - ui.dev.start_s).toFixed(3) + ' s' : DASH}</span>
-  <span>Buffer {ui.dev ? `${fmtBytes(ui.dev.buffer.used)} / ${fmtBytes(ui.dev.buffer.cap)}` : DASH}</span>
+  <span title="Memory the capture on show holds, of what its buffer takes when full. The limit is in Settings.">
+    Memory {ui.dev ? `${fmtBytes(ui.dev.buffer.used)} / ${fmtBytes(ui.dev.buffer.cap)}` : DASH}
+  </span>
   <span>Range {ui.dev?.range ?? DASH}</span>
   <span>Supply {ui.meter ? fmtVoltage(ui.meter.v) : DASH}</span>
   {#if ui.busy}

@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import threading
 import time
+from dataclasses import replace
 
 import numpy as np
 
-from .device import METER_HZ, ChunkCallback, DeviceInfo, MeterCallback, MeterReading, SampleChunk
+from .device import METER_HZ, SAMPLE_RATES, ChunkCallback, DeviceInfo, MeterCallback, MeterReading, SampleChunk
 
 
 def signal_model(sample_id: int, n: int, fs: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -65,6 +66,8 @@ class SimDevice:
             sim=True,
             gpi_labels=("TX_EN", "SENSOR", "UART", ""),
         )
+        self.sample_rates = tuple(sorted({*SAMPLE_RATES, sample_rate}, reverse=True))
+        self._chunk_s = chunk_s
         self._chunk = max(1, round(sample_rate * chunk_s))
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
@@ -111,6 +114,15 @@ class SimDevice:
             if thread is not None:
                 self._stop.set()
                 thread.join()
+
+    def set_sample_rate(self, sample_rate: int) -> None:
+        if sample_rate not in self.sample_rates:
+            raise ValueError(f"unsupported sample rate: {sample_rate}")
+        with self._lock:
+            if self._thread is not None:
+                raise RuntimeError("stop the capture before changing the sample rate")
+            self.info = replace(self.info, sample_rate=sample_rate)
+            self._chunk = max(1, round(sample_rate * self._chunk_s))
 
     def status(self) -> dict:
         return {

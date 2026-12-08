@@ -23,7 +23,7 @@ from .protocol import CH_CURRENT, CH_POWER, CH_VOLTAGE
 from .pyramid import SampleStore
 
 BLOCK = 1_000_000  # samples per read or write; a multiple of 8 so GPI bits pack whole bytes
-MAX_LOAD_SAMPLES = 60_000_000  # about 1 GB in memory
+MAX_LOAD_SAMPLES = 60_000_000  # about 1 GB in memory; the session passes its own limit
 MAX_CSV_ROWS = 5_000_000
 USER_DATA_META = 0x0A53  # 12 bits at most; marks this app's entry among a file's user data
 
@@ -38,7 +38,7 @@ class FileError(ValueError):
 class Loaded:
     store: SampleStore
     trigger_s: float | None
-    truncated: bool  # the file was longer than MAX_LOAD_SAMPLES
+    truncated: bool  # the file was longer than the memory limit allows
     missing: list[str]  # signals the file did not have, filled with zeros
 
 
@@ -77,7 +77,7 @@ def save_jls(store: SampleStore, path: str, info: DeviceInfo, trigger_s: float |
     return end - first
 
 
-def load_jls(path: str) -> Loaded:
+def load_jls(path: str, max_samples: int = MAX_LOAD_SAMPLES) -> Loaded:
     """Read a JLS file into a new store. Signals are found by name; any that
     are absent are zeros, and power is always recomputed per sample from
     current and voltage."""
@@ -101,7 +101,7 @@ def load_jls(path: str) -> Loaded:
                 raise FileError(f"signal {s.name} has a different sample rate from current, which is not supported")
 
         total = int(current.length)
-        n = min(total, MAX_LOAD_SAMPLES)
+        n = min(total, max(1, max_samples))
         store = SampleStore(fs, n)
         for a in range(0, n, BLOCK):
             k = min(BLOCK, n - a)

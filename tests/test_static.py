@@ -13,7 +13,8 @@ def test_frontend_is_served_without_hiding_the_api(tmp_path):
     device.open()
     try:
         client = TestClient(create_app(Session(device, capacity_s=1.0), str(tmp_path)))
-        assert client.get("/").text == "<title>ui</title>"
+        page = client.get("/")
+        assert page.text == "<title>ui</title>" and page.headers["cache-control"] == "no-cache"
         assert client.get("/api/health").json() == {"ok": True, "sim": True}
         assert client.get("/missing.js").status_code == 404
     finally:

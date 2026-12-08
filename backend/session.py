@@ -8,14 +8,16 @@ from collections import deque
 
 import numpy as np
 
-from . import files
+from pathlib import Path
+
+from . import files, settings as settings_mod
 from .device import Device, MeterReading, SampleChunk
 from .protocol import PROTOCOL_VERSION, View, channel_table
-from .pyramid import SampleStore
+from .pyramid import SampleStore, samples_that_fit, store_bytes
 from .sim import SimDevice
-from .trigger import TriggerConfig, TriggerDetector
+from .trigger import TriggerConfig, TriggerDetector, TriggerError, parse_trigger
 
-LOOP_WINDOW_S = 60.0  # how much a looping capture retains
+LOOP_WINDOW_S = 3600.0  # the most a looping capture retains; the memory limit usually allows less
 
 
 class Session:
@@ -35,8 +37,20 @@ class Session:
       request threads -> read from the store
     """
 
-    def __init__(self, device: Device, capacity_s: float = 10.0):
+    def __init__(self, device: Device, capacity_s: float = 10.0, settings_path: Path | None = None):
+        """`settings_path` is where settings are kept between runs; None keeps
+        them in memory only."""
         self.device = device
+        self._settings_path = settings_path
+        self.settings = settings_mod.load(settings_path)
+        # Start at the saved sample rate if this device has it.
+        saved = self.settings.sample_rate
+        if saved is not None and saved != device.info.sample_rate and saved in device.sample_rates:
+            try:
+                device.set_sample_rate(saved)
+            except Exception:
+                pass  # keep the device's own rate
+        self.settings.sample_rate = device.info.sample_rate
         self.fs = device.info.sample_rate
         self.store = SampleStore(self.fs, round(capacity_s * self.fs))  # empty until a capture starts
         self.channels = channel_table(device.info.gpi_labels)
@@ -49,6 +63,11 @@ class Session:
         self._capture_id = 0  # changes whenever a different capture goes on show
         self._source: str | None = None  # file name, when the capture came from a file
         self._trigger = TriggerConfig()
+        if self.settings.trigger:  # the trigger from the previous run
+            try:
+                self._trigger = parse_trigger(self.settings.trigger)
+            except TriggerError:
+                pass
         self._armed = False  # waiting for the trigger to fire
         self._trigger_s: float | None = None  # where the trigger sits in self.store
         self._meter_on = False
@@ -64,15 +83,71 @@ class Session:
         return self._version
 
     def set_trigger(self, config: TriggerConfig) -> None:
-        """Set the trigger used by the next Start. A capture already running keeps its own."""
+        """Set the trigger used by the next Start, and remember it for the next
+        run. A capture already running keeps its own."""
         self._trigger = config
+        saved = config.to_json()
+        if saved != self.settings.trigger:
+            self.settings.trigger = saved
+            settings_mod.save(self.settings, self._settings_path)
         self._version += 1
+
+    # ---- Settings and memory ----
+
+    @property
+    def memory_limit(self) -> int:
+        """Bytes one capture's buffer may take."""
+        return self.settings.memory_limit_mb * 1_000_000
+
+    @property
+    def loop_samples(self) -> int:
+        """How many samples a looping capture retains at the present settings."""
+        return max(1, min(round(LOOP_WINDOW_S * self.fs), samples_that_fit(self.memory_limit)))
+
+    def update_settings(self, changes: dict) -> None:
+        """Apply and save validated settings. Raises SettingsError with a
+        message for the user. They take effect from the next capture."""
+        changes = settings_mod.checked(changes)
+        with self._control:
+            rate = changes.get("sample_rate")
+            if rate is not None and rate != self.fs:
+                if self._running:
+                    raise settings_mod.SettingsError("stop the capture before changing the sample rate")
+                if rate not in self.device.sample_rates:
+                    raise settings_mod.SettingsError(f"this device does not offer {rate} samples per second")
+                try:
+                    self.device.set_sample_rate(rate)
+                except Exception as e:
+                    raise settings_mod.SettingsError(f"could not set the sample rate: {e}") from e
+                self.fs = rate
+            before = settings_mod.asdict(self.settings)
+            for key, value in changes.items():
+                if key == "ui":
+                    value = {**self.settings.ui, **value}  # preferences are set one at a time
+                    if len(value) > settings_mod.UI_MAX_KEYS:
+                        raise settings_mod.SettingsError("too many view preferences")
+                if key != "trigger":  # the trigger is set with `trigger.set`
+                    setattr(self.settings, key, value)
+            if settings_mod.asdict(self.settings) != before:
+                settings_mod.save(self.settings, self._settings_path)
+                self._version += 1
+
+    def _check_fits(self, samples: int) -> None:
+        need = store_bytes(samples)
+        if need > self.memory_limit:
+            raise ValueError(
+                f"that capture needs {need / 1e9:.1f} GB and the memory limit is "
+                f"{self.memory_limit / 1e9:.1f} GB; choose a shorter duration or a lower sample rate, "
+                "or raise the limit in Settings"
+            )
 
     def start_capture(self, duration_s: float | None) -> bool:
         """Begin a new capture, replacing the previous one. With a duration it
-        stops by itself at that length; with None it loops, keeping the most
-        recent LOOP_WINDOW_S seconds until stopped. With a trigger set it waits
-        for the trigger first, and needs a duration.
+        stops by itself at that length; with None it loops, keeping as much of
+        the most recent data as the memory limit allows (LOOP_WINDOW_S at
+        most) until stopped. With a trigger set it waits for the trigger
+        first, and needs a duration. A duration that does not fit in the memory
+        limit raises ValueError.
         Returns False if a capture is already running."""
         with self._control:
             if self._running:
@@ -80,13 +155,15 @@ class Session:
             trigger = self._trigger if self._trigger.enabled else None
             if trigger is not None and duration_s is None:
                 raise ValueError("a triggered capture needs a fixed duration, not looping")
+            if duration_s is not None:
+                self._check_fits(round(duration_s * self.fs))
             if self._consumer is not None:
                 self._consumer.join()  # finished already; just reap it
             if trigger is not None:
                 store = None  # made when the trigger fires
                 limit = round(duration_s * self.fs)
             elif duration_s is None:
-                store = SampleStore(self.fs, round(LOOP_WINDOW_S * self.fs), loop=True)
+                store = SampleStore(self.fs, self.loop_samples, loop=True)
                 limit = 0
             else:
                 store = SampleStore(self.fs, round(duration_s * self.fs))
@@ -256,7 +333,7 @@ class Session:
         with self._control:
             if self._running:
                 raise files.FileError("stop the capture before opening a file")
-            loaded = files.load_jls(path)
+            loaded = files.load_jls(path, samples_that_fit(self.memory_limit))
             self._show(loaded.store, loaded.trigger_s, name)
             self._version += 1
             return loaded
@@ -296,6 +373,19 @@ class Session:
             "avg_current_a": store.mean_current,
             "duration_s": None if store.loop else store.limit / store.fs,
             "buffer": {"used": round(cap * min(n, room) / room), "cap": cap},
+            # What the next capture will use.
+            "device_rate": self.fs,
+            "settings": {
+                "memory_limit_mb": self.settings.memory_limit_mb,
+                "battery_mah": self.settings.battery_mah,
+                "ui": self.settings.ui,
+            },
+            "memory": {
+                "limit": self.memory_limit,
+                "bytes_per_s": store_bytes(self.fs * 60) / 60,
+                "loop_s": self.loop_samples / self.fs,
+                "ram": settings_mod.physical_memory(),
+            },
         }
 
     def hello(self) -> dict:
@@ -308,6 +398,7 @@ class Session:
                 "serial": info.serial,
                 "sample_rate": info.sample_rate,
                 "sim": info.sim,
+                "sample_rates": list(self.device.sample_rates),
             },
             "channels": self.channels,
             "state": self.state(),

@@ -17,7 +17,8 @@ Every message is an object with a `type`. Requests carry a client-chosen `req` (
 {
   "type": "hello",
   "protocol": 1,
-  "device": { "model": "JS220", "serial": "SIM00001", "sample_rate": 1000000, "sim": true },
+  "device": { "model": "JS220", "serial": "SIM00001", "sample_rate": 1000000, "sim": true,
+              "sample_rates": [1000000, 200000, 100000, 50000, 20000, 10000, 5000, 2000, 1000] },
   "channels": [
     { "id": 0, "key": "i", "name": "Current", "kind": "analog", "unit": "A", "color": "#f5a524" },
     { "id": 3, "key": "gpi0", "name": "GPI0 · TX_EN", "kind": "digital", "unit": "", "color": "#4ade80" }
@@ -49,7 +50,10 @@ Channel ids: 0 current, 1 voltage, 2 power, 3–6 GPI0–3.
   "captured_s": 10.0,
   "duration_s": 10.0,
   "avg_current_a": 0.000101,
-  "buffer": { "used": 162000000, "cap": 162000000 }
+  "buffer": { "used": 162000000, "cap": 162000000 },
+  "device_rate": 1000000,
+  "settings": { "memory_limit_mb": 2000, "battery_mah": 220, "ui": { "hideGrid": true, "duration": 30 } },
+  "memory": { "limit": 2000000000, "bytes_per_s": 17170000, "loop_s": 116.4, "ram": 17179869184 }
 }
 ```
 
@@ -61,6 +65,8 @@ This object is the `state` field of `hello`. It is also pushed as `{"type": "sta
 - `duration_s` is the length a fixed capture will reach, or null for a looping capture.
 - `avg_current_a` is the average current over the whole capture so far (including data a looping capture has dropped), or null before the first sample. The battery-life estimate uses it.
 - `buffer` is the memory used and reserved, in bytes, including the pyramid.
+- `device_rate` is the sample rate the next capture will use (`sample_rate` is that of the capture on show).
+- `settings` holds the saved settings that are not reported elsewhere. `memory.limit` is the most bytes one capture may take, `bytes_per_s` what a capture takes per second at `device_rate`, `loop_s` how much a looping capture keeps, and `ram` the computer's memory (null if unknown).
 
 **`capture.start`** (client → server)
 
@@ -68,7 +74,7 @@ This object is the `state` field of `hello`. It is also pushed as `{"type": "sta
 { "type": "capture.start", "duration_s": 10 }
 ```
 
-Starts a new capture, discarding the previous one. `duration_s` is a number of seconds up to 600, and the capture stops by itself when it reaches that length. With `"duration_s": null` the capture loops: it runs until stopped and keeps the most recent 60 s. There is no direct reply; the next `state` shows `wave: true`. If a capture is already running the reply is an `error` with code `busy`.
+Starts a new capture, discarding the previous one. `duration_s` is a number of seconds up to 86400, and the capture stops by itself when it reaches that length. A duration whose buffer would exceed the memory limit is refused with `bad_request`. With `"duration_s": null` the capture loops: it runs until stopped and keeps as much of the most recent data as the memory limit allows (`memory.loop_s`, an hour at most). There is no direct reply; the next `state` shows `wave: true`. If a capture is already running the reply is an `error` with code `busy`.
 
 **`capture.stop`** (client → server)
 
@@ -115,6 +121,14 @@ Exact measurements over `[t0, t1)`, with `t1 ≥ t0`. They are computed from the
 ```
 
 Codes: `bad_request`, `unknown_type`, `busy`. `req` is null when the request could not be parsed.
+
+#### Settings
+
+```json
+{ "type": "settings.set", "settings": { "memory_limit_mb": 4000, "sample_rate": 100000, "battery_mah": 1000 } }
+```
+
+Any subset of these keys, plus `ui`: an object of view preferences (booleans, numbers or short strings, at most 32) that the backend merges into what it has, stores without interpreting, and returns in `state.settings.ui`. The trigger set with `trigger.set` is saved the same way and restored on the next run. `memory_limit_mb` is in decimal megabytes (100 to 256000). `sample_rate` must be one of `device.sample_rates` and cannot change while a capture runs. `battery_mah` is the capacity used for the battery-life estimate. They apply from the next capture, are echoed in `state`, and are saved to a settings file (see `backend/settings.py`) so they survive a restart. A bad value gets `bad_request`.
 
 #### Device controls
 

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 import uvicorn
 
 from .app import create_app
 from .session import Session
+from .settings import default_path
 from .sim import SimDevice
 
 SIM_CAPTURE_S = 10.0
@@ -23,6 +25,7 @@ def main() -> int:
     parser.add_argument(
         "--prefill", action="store_true", help="with --sim, start with a finished 10 s capture already loaded"
     )
+    parser.add_argument("--settings", type=Path, default=default_path(), help="where settings are kept (default: %(default)s)")
     args = parser.parse_args()
 
     if args.prefill and not args.sim:
@@ -38,7 +41,7 @@ def main() -> int:
     except RuntimeError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
-    session = Session(device, capacity_s=SIM_CAPTURE_S)
+    session = Session(device, capacity_s=SIM_CAPTURE_S, settings_path=args.settings)
     if args.prefill:
         session.prefill(device, SIM_CAPTURE_S)
 

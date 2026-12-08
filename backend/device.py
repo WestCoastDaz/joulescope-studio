@@ -54,8 +54,14 @@ MeterCallback = Callable[[MeterReading], None]
 METER_HZ = 2  # multimeter update rate
 
 
+# Rates both the JS220 and the simulator offer. The JS220's own list (its
+# `h/fs` metadata) is checked against this on open.
+SAMPLE_RATES = (1_000_000, 200_000, 100_000, 50_000, 20_000, 10_000, 5_000, 2_000, 1_000)
+
+
 class Device(Protocol):
     info: DeviceInfo
+    sample_rates: tuple[int, ...]  # what `set_sample_rate` accepts, highest first
 
     def open(self) -> None: ...
 
@@ -66,6 +72,9 @@ class Device(Protocol):
         only hand the chunk to a thread-safe queue."""
 
     def stop(self) -> None: ...
+
+    def set_sample_rate(self, sample_rate: int) -> None:
+        """Change the rate of the next capture. Not while streaming."""
 
     def status(self) -> dict:
         """Target power, fuse and current-range state, as sent in the `state` message."""

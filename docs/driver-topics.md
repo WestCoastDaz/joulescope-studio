@@ -25,7 +25,7 @@ All topics are relative to the device path, such as `u/js220/005958`.
 | `s/p/ctrl`, `s/p/!data` | bool / stream | Device, Driver, UI | Power. **Not used**: the backend computes I × V per sample itself. |
 | `s/gpi/0/ctrl` … `s/gpi/3/ctrl`, `s/gpi/N/!data` | bool / stream | Device, Driver, UI | General-purpose inputs, 1 bit per sample, eight to a byte, first sample in bit 0. |
 | `s/gpi/7/ctrl`, `s/gpi/7/!data` | bool / stream | Device, Driver, UI | The BNC trigger input. For Milestone 6. |
-| `h/fs` | u32 | Device, UI | Sample rate of the analog signals. The instrument's default is 2 000 000; the backend sets 1 000 000 on open, as the UI does. A host-side setting. |
+| `h/fs` | u32 | Device, UI | Sample rate of the analog signals. The instrument's default is 2 000 000; the backend sets 1 000 000 on open, as the UI does. A host-side setting. The Sample rate setting publishes it with one of 1 000 000, 200 000, 100 000, 50 000, 20 000, 10 000, 5 000, 2 000 or 1 000, keeping only the values the instrument's own `h/fs` metadata lists. Rates below 1 000 000 are covered by tests against a stand-in driver but have **not yet been tried on a real JS220**. |
 
 A `!data` message is a dict with `sample_id`, `sample_rate`, `decimate_factor`, `utc`, `time_map` and `data`. The sample index at the delivered rate is `sample_id // decimate_factor`, and the delivered rate is `sample_rate // decimate_factor` (Driver `record.py`, UI `_signal_forward_factory`).
 

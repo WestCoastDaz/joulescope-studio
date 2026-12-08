@@ -149,7 +149,7 @@ def test_stop_and_live_view_over_the_websocket(session):
         assert final["duration_s"] == 60
 
 
-@pytest.mark.parametrize("duration", [0, -1, 601, "10", True])
+@pytest.mark.parametrize("duration", [0, -1, 86401, "10", True])
 def test_bad_durations_are_rejected(session, duration):
     with TestClient(create_app(session)).websocket_connect("/ws") as ws:
         ws.receive_json()

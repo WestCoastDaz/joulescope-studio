@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { fmtSampleRate } from '../lib/format';
-  import { openCapture, saveCapture, clearTriggers, describeTrigger, resetFuse, setPower, startCapture, stopCapture, toggleMeter, ui } from '../lib/state.svelte';
+  import { fmtBytes, fmtDuration, fmtSampleRate } from '../lib/format';
+  import SettingsMenu from './SettingsMenu.svelte';
+  import { DURATIONS, fits, saveDuration, openCapture, saveCapture, clearTriggers, describeTrigger, resetFuse, setPower, startCapture, stopCapture, toggleMeter, ui } from '../lib/state.svelte';
 
   // Cut/Restore power and fuse Reset change what the target sees, so each is
   // sent only from its own button's click.
@@ -28,7 +29,7 @@
       ? 'Not connected'
       : ui.dev && !ui.dev.present
         ? `SN ${ui.device.serial} · unplugged`
-        : `SN ${ui.device.serial} · ${fmtSampleRate(ui.device.sample_rate)}`,
+        : `SN ${ui.device.serial} · ${fmtSampleRate(ui.dev?.device_rate ?? ui.device.sample_rate)}`,
   );
   const fuseLine = $derived.by(() => {
     if (!fuse) return '';
@@ -49,6 +50,19 @@
     if (file) void openCapture(file);
     if (picker) picker.value = ''; // so the same file can be opened again
   }
+
+  // Durations: each shows the memory it takes; ones over the limit are disabled.
+  const perS = $derived(ui.dev?.memory.bytes_per_s ?? 0);
+  const loopS = $derived(ui.dev?.memory.loop_s ?? 0);
+  $effect(() => {
+    // The sample rate or the limit changed and the chosen length no longer fits.
+    if (ui.duration > 0 && !fits(ui.duration)) {
+      ui.duration = [...DURATIONS].reverse().find(fits) ?? DURATIONS[0];
+      saveDuration();
+    }
+  });
+
+  let settingsOpen = $state(false);
 
   const trigChip = $derived.by(() => {
     const t = ui.triggers;
@@ -83,11 +97,11 @@
   </div>
   <label class="chip duration">
     Duration
-    <select bind:value={ui.duration} disabled={waveOn}>
-      <option value={1}>1 s</option>
-      <option value={10}>10 s</option>
-      <option value={60}>1 min</option>
-      <option value={0} disabled={ui.triggers.length > 0}>Looping</option>
+    <select bind:value={ui.duration} disabled={waveOn} onchange={saveDuration}>
+      {#each DURATIONS as s (s)}
+        <option value={s} disabled={!fits(s)}>{fmtDuration(s)}{perS ? ` · ${fmtBytes(s * perS)}` : ''}</option>
+      {/each}
+      <option value={0} disabled={ui.triggers.length > 0}>Looping{loopS ? ` · last ${fmtDuration(loopS)}` : ''}</option>
     </select>
   </label>
 
@@ -123,9 +137,14 @@
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M12 2v10M6.3 6.3a8 8 0 1 0 11.4 0" /></svg>
     {powerCut ? 'Restore power' : 'Cut power'}
   </button>
-  <button type="button" class="settings" aria-label="Settings">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" /></svg>
-  </button>
+  <div class="settings-wrap">
+    <button type="button" class="settings" title="Sample rate and memory limit" aria-expanded={settingsOpen} onclick={() => (settingsOpen = !settingsOpen)}>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>Settings
+    </button>
+    {#if settingsOpen}
+      <SettingsMenu onclose={() => (settingsOpen = false)} />
+    {/if}
+  </div>
 </header>
 
 <style>
@@ -317,11 +336,23 @@
   .power.cut .dot {
     background: #fff;
   }
+  .settings-wrap {
+    position: relative;
+  }
+  .settings[aria-expanded='true'] {
+    border-color: var(--marker);
+  }
   .settings {
-    width: 40px;
-    justify-content: center;
-    background: transparent;
-    border: 0;
-    color: var(--muted);
+    display: flex;
+    align-items: center;
+    height: 40px;
+    border-radius: var(--radius);
+    gap: 7px;
+    padding: 0 12px;
+    font-size: 12px;
+    font-weight: 500;
+    background: var(--panel-2);
+    border: 1px solid var(--border-2);
+    color: var(--text);
   }
 </style>

@@ -43,15 +43,10 @@ export const LIVE_SPAN_S = 2;
 /** The view cannot be zoomed in past this many samples across. */
 const MIN_SPAN_SAMPLES = 20;
 
-// Per-browser preferences. Storage can be unavailable (private windows), so
-// reads and writes are allowed to fail.
-function loadFlag(key: string): boolean {
-  try {
-    return localStorage.getItem(`joulescope.${key}`) === '1';
-  } catch {
-    return false;
-  }
-}
+// View preferences (grid, min/max mode, pins, duration, GPI rows) are kept by
+// the backend in its settings file, so they survive a restart of the app. They
+// are read from each `hello` and sent back one at a time as they change.
+
 /** How the analog rows show each bin's extremes, as in the official Joulescope UI. */
 export type MinMaxMode = 'off' | 'lines' | 'fill1' | 'fill2';
 export const MIN_MAX_MODES: { value: MinMaxMode; label: string; hint: string }[] = [
@@ -60,29 +55,37 @@ export const MIN_MAX_MODES: { value: MinMaxMode; label: string; hint: string }[]
   { value: 'fill1', label: 'Fill 1', hint: 'Average, with the min to max range shaded' },
   { value: 'fill2', label: 'Fill 2', hint: 'Fill 1 plus a darker band of one standard deviation' },
 ];
-function loadMinMax(): MinMaxMode {
-  try {
-    const saved = localStorage.getItem('joulescope.minMax');
-    return MIN_MAX_MODES.find((m) => m.value === saved)?.value ?? 'fill2';
-  } catch {
-    return 'fill2';
-  }
-}
-export function setMinMax(mode: MinMaxMode): void {
-  ui.minMax = mode;
-  try {
-    localStorage.setItem('joulescope.minMax', mode);
-  } catch {
-    // not remembered; nothing else to do
-  }
+
+/** Which edges of the view hold on to the data while a capture runs, as in the
+ *  official Joulescope UI: right follows the newest sample, left stays on the
+ *  oldest, both show the whole capture as it grows. */
+export type PinSide = 'left' | 'right';
+
+/** Capture lengths offered in the top bar, in seconds. */
+export const DURATIONS = [1, 2, 5, 10, 30, 60, 120, 300, 600, 1800, 3600];
+
+function savePref(key: string, value: boolean | number | string): void {
+  client.send({ type: 'settings.set', settings: { ui: { [key]: value } } });
 }
 
-function saveFlag(key: string, on: boolean): void {
-  try {
-    localStorage.setItem(`joulescope.${key}`, on ? '1' : '0');
-  } catch {
-    // not remembered; nothing else to do
-  }
+/** Take up the preferences saved by a previous run. Anything missing or
+ *  unrecognised keeps its default. */
+function applyPrefs(p: Record<string, unknown>): void {
+  if (typeof p.hideDigital === 'boolean') ui.hideDigital = p.hideDigital;
+  if (typeof p.hideGrid === 'boolean') ui.hideGrid = p.hideGrid;
+  const mode = MIN_MAX_MODES.find((m) => m.value === p.minMax);
+  if (mode) ui.minMax = mode.value;
+  if (typeof p.pins === 'string') ui.pins = { left: p.pins.includes('l'), right: p.pins.includes('r') };
+  if (typeof p.duration === 'number' && (p.duration === 0 || DURATIONS.includes(p.duration))) ui.duration = p.duration;
+}
+
+export function setMinMax(mode: MinMaxMode): void {
+  ui.minMax = mode;
+  savePref('minMax', mode);
+}
+
+export function saveDuration(): void {
+  savePref('duration', ui.duration);
 }
 
 export const ui = $state({
@@ -94,8 +97,12 @@ export const ui = $state({
 
   /** The visible time window. Change it through the navigation helpers below. */
   view: { t0: 0, t1: LIVE_SPAN_S },
-  /** While a capture runs: keep the view pinned to the newest data. */
+  /** While a capture runs: the right edge is pinned to the newest data. */
   follow: true,
+  /** While a capture runs: the left edge is pinned to the oldest data. */
+  pinLeft: false,
+  /** The pins each capture starts with. */
+  pins: { left: false, right: true },
   /** Timing marker pairs. The active one drives the Measurements panel. */
   pairs: [] as MarkerPair[],
   activePair: null as number | null,
@@ -104,10 +111,10 @@ export const ui = $state({
   /** Capture length in seconds chosen in the top bar; 0 means looping. */
   duration: 10,
 
-  /** Hide the GPI rows. Remembered in this browser. */
-  hideDigital: loadFlag('hideDigital'),
-  hideGrid: loadFlag('hideGrid'),
-  minMax: loadMinMax(),
+  /** Hide the GPI rows. */
+  hideDigital: false,
+  hideGrid: false,
+  minMax: 'fill2' as MinMaxMode,
 
   tab: 'meas' as PanelTab,
   /** Newest multimeter reading; null until the first one after it starts. */
@@ -130,6 +137,7 @@ export const client = new Client({
     ui.device = msg.device;
     ui.channels = msg.channels;
     ui.dev = msg.state;
+    applyPrefs(msg.state.settings.ui);
     // Adopt the backend's trigger, so a reload or a second window agrees with it.
     const trig = msg.state.trigger;
     ui.triggers = trig.conditions.map((c) => ({ ...c, id: ui.nextTriggerId++ }));
@@ -137,7 +145,9 @@ export const client = new Client({
     ui.preS = trig.pre_s;
     ui.trigMode = trig.mode;
     const live = msg.state.wave && !msg.state.armed && msg.state.trigger_s === null;
-    ui.follow = live; // joined mid-capture: go to the live edge
+    // Joined mid-capture: take up the pins.
+    ui.follow = live && ui.pins.right;
+    ui.pinLeft = live && ui.pins.left;
     if (!live) showAll();
   },
   onState(state) {
@@ -148,7 +158,7 @@ export const client = new Client({
     if (replaced && !wasRunning && !state.wave) {
       // A file was opened: its times have nothing to do with the old markers or view.
       clearPairs();
-      ui.follow = false;
+      unpin();
       ui.view = extent();
     }
     if (!state.meter) ui.meter = null;
@@ -158,7 +168,7 @@ export const client = new Client({
       // The first one after Start shows the whole planned length; later ones in
       // repeat mode keep the user's view and markers, since the trigger lands
       // at the same time in each.
-      ui.follow = false;
+      unpin();
       if (freshTrigger) {
         freshTrigger = false;
         clearPairs();
@@ -170,13 +180,23 @@ export const client = new Client({
       // view; if they zoomed or navigated, leave them where they are.
       const span = ui.view.t1 - ui.view.t0;
       const following = ui.follow;
-      ui.follow = false;
-      if (following && Math.abs(span - LIVE_SPAN_S) < 1e-9) showAll();
+      const both = following && ui.pinLeft;
+      unpin();
+      if (both || (following && Math.abs(span - LIVE_SPAN_S) < 1e-9)) showAll();
       // Zoomed while following: keep that zoom, resting on the newest data.
       else if (following) setView(state.captured_s - span, state.captured_s);
     }
-    // A looping capture drops old data, which can carry a parked view out of range.
-    if (!ui.follow) setView(ui.view.t0, ui.view.t1);
+    if (state.wave && !state.armed && ui.pinLeft) {
+      // Left edge pinned: with the right pinned too the view is everything
+      // held so far; otherwise it keeps its width and the data fills it.
+      const span = ui.follow ? Math.max(minSpan(), state.captured_s - state.start_s) : ui.view.t1 - ui.view.t0;
+      if (ui.view.t0 !== state.start_s || ui.view.t1 !== state.start_s + span) {
+        ui.view = { t0: state.start_s, t1: state.start_s + span };
+      }
+    } else if (!ui.follow) {
+      // A looping capture drops old data, which can carry a parked view out of range.
+      setView(ui.view.t0, ui.view.t1);
+    }
   },
   onConnection(connected) {
     ui.connected = connected;
@@ -257,6 +277,19 @@ export function exportCsv(): void {
   download(`/api/export.csv?t0=${r.t0}&t1=${r.t1}`);
 }
 
+// ---- Settings ----
+
+/** Change settings the backend keeps: memory limit, sample rate, battery capacity. */
+export function setSettings(settings: { memory_limit_mb?: number; sample_rate?: number; battery_mah?: number }): void {
+  client.send({ type: 'settings.set', settings });
+}
+
+/** Whether a capture of `seconds` fits in the memory limit at the present sample rate. */
+export function fits(seconds: number): boolean {
+  const m = ui.dev?.memory;
+  return !m || seconds * m.bytes_per_s <= m.limit;
+}
+
 // ---- Channels ----
 
 /** The channels drawn in the timeline, in order. */
@@ -266,12 +299,12 @@ export function visibleChannels(): ChannelInfo[] {
 
 export function toggleDigital(): void {
   ui.hideDigital = !ui.hideDigital;
-  saveFlag('hideDigital', ui.hideDigital);
+  savePref('hideDigital', ui.hideDigital);
 }
 
 export function toggleGrid(): void {
   ui.hideGrid = !ui.hideGrid;
-  saveFlag('hideGrid', ui.hideGrid);
+  savePref('hideGrid', ui.hideGrid);
 }
 
 // ---- Device controls ----
@@ -306,7 +339,8 @@ export function startCapture(): void {
     return;
   }
   clearPairs(); // marker times belong to the capture being replaced
-  ui.follow = true;
+  ui.follow = ui.pins.right;
+  ui.pinLeft = ui.pins.left;
   ui.view = { t0: 0, t1: LIVE_SPAN_S };
   client.send({ type: 'capture.start', duration_s: ui.duration || null });
 }
@@ -349,6 +383,14 @@ function showAll(): void {
 /** Zoom by `factor` (below 1 zooms in) keeping time `t` under the cursor. */
 export function zoomAt(t: number, factor: number): void {
   const { t0, t1 } = ui.view;
+  // Both edges pinned leaves no room to zoom, so zooming lets go of the left.
+  if (ui.follow && ui.pinLeft && isRunning()) ui.pinLeft = false;
+  if (ui.pinLeft && isRunning()) {
+    // Left edge pinned: change the width and stay on the oldest data.
+    const most = ui.dev?.duration_s ?? ui.dev?.memory.loop_s ?? Infinity;
+    ui.view = { t0, t1: t0 + Math.min(most, Math.max(minSpan(), (t1 - t0) * factor)) };
+    return;
+  }
   if (ui.follow && isRunning()) {
     // Following the live edge: change the span and stay pinned to the newest data.
     const ext = extent();
@@ -363,21 +405,42 @@ export function zoomBy(factor: number): void {
   zoomAt((ui.view.t0 + ui.view.t1) / 2, factor);
 }
 
-/** Move the view by `dt` seconds. Navigating away stops following a live capture. */
-export function panBy(dt: number): void {
+/** Let go of both edges: the view stays where the user puts it. */
+export function unpin(): void {
   ui.follow = false;
+  ui.pinLeft = false;
+}
+
+/** Pin or release one edge of the view. Applies now if a capture is running,
+ *  and to every capture started from now on. */
+export function togglePin(side: PinSide): void {
+  const d = ui.dev;
+  const running = !!d && d.wave && !d.armed;
+  if (side === 'right') {
+    ui.pins.right = running ? !ui.follow : !ui.pins.right;
+    if (running) ui.follow = ui.pins.right;
+  } else {
+    ui.pins.left = running ? !ui.pinLeft : !ui.pins.left;
+    if (running) ui.pinLeft = ui.pins.left;
+  }
+  savePref('pins', (ui.pins.left ? 'l' : '') + (ui.pins.right ? 'r' : ''));
+}
+
+/** Move the view by `dt` seconds. Navigating away releases the pins of a live capture. */
+export function panBy(dt: number): void {
+  unpin();
   setView(ui.view.t0 + dt, ui.view.t1 + dt);
 }
 
 /** Centre the view on `t`, keeping the zoom. */
 export function centerOn(t: number): void {
   const half = (ui.view.t1 - ui.view.t0) / 2;
-  ui.follow = false;
+  unpin();
   setView(t - half, t + half);
 }
 
 export function fit(): void {
-  ui.follow = false;
+  unpin();
   showAll();
 }
 
@@ -386,13 +449,8 @@ export function zoomToMarkers(): void {
   const r = pairRange(activePair());
   if (!r) return;
   const half = ((r.t1 - r.t0) * 1.6) / 2 || minSpan();
-  ui.follow = false;
+  unpin();
   setView((r.t0 + r.t1) / 2 - half, (r.t0 + r.t1) / 2 + half);
-}
-
-/** Return to following the newest data of a running capture. */
-export function followLive(): void {
-  ui.follow = true;
 }
 
 // ---- Timing markers ----

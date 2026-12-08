@@ -26,7 +26,10 @@ def test_hello(client):
     with client.websocket_connect("/ws") as ws:
         hello = ws.receive_json()
     assert hello["type"] == "hello" and hello["protocol"] == 1
-    assert hello["device"] == {"model": "JS220", "serial": "SIM00001", "sample_rate": FS, "sim": True}
+    device = hello["device"]
+    rates = device.pop("sample_rates")
+    assert device == {"model": "JS220", "serial": "SIM00001", "sample_rate": FS, "sim": True}
+    assert FS in rates and rates == sorted(rates, reverse=True)
     assert len(hello["channels"]) == 7
     state = hello["state"]
     assert state["captured_s"] == 2.0

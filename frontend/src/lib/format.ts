@@ -46,7 +46,20 @@ export function fmtTime(s: number): string {
 
 export function fmtBytes(n: number): string {
   if (n >= 1e9) return (n / 1e9).toFixed(1) + ' GB';
-  return (n / 1e6).toFixed(0) + ' MB';
+  if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + ' MB';
+  return Math.max(1, Math.round(n / 1e3)) + ' kB';
+}
+
+/** A capture length such as "30 s", "1 min 56 s" or "1 h 30 min", rounded down to whole units. */
+export function fmtDuration(s: number): string {
+  if (s < 60) return `${s < 10 ? Math.floor(s * 10) / 10 : Math.floor(s)} s`;
+  if (s < 3600) {
+    const sec = Math.floor(s % 60);
+    return `${Math.floor(s / 60)} min` + (s < 600 && sec ? ` ${sec} s` : '');
+  }
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return m ? `${h} h ${m} min` : `${h} h`;
 }
 
 export function fmtSampleRate(hz: number): string {

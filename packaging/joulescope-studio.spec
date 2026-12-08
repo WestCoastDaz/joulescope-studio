@@ -1,3 +1,4 @@
+import os
 # PyInstaller spec for the macOS app. Build with packaging/build-mac.sh.
 from pathlib import Path
 
@@ -29,6 +30,7 @@ coll = COLLECT(exe, a.binaries, a.datas, name="Joulescope Studio")
 app = BUNDLE(
     coll,
     name="Joulescope Studio.app",
+    icon=os.path.join(SPECPATH, "icon.icns"),  # drawn by packaging/make_icon.py
     bundle_identifier="org.joulescope-studio.app",
     version=VERSION,
     info_plist={

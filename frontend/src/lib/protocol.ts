@@ -7,6 +7,8 @@ export interface DeviceInfo {
   serial: string;
   sample_rate: number;
   sim: boolean;
+  /** Sample rates the device can be set to, highest first. */
+  sample_rates: number[];
 }
 
 export interface ChannelInfo {
@@ -77,7 +79,21 @@ export interface DeviceState {
   duration_s: number | null;
   /** Average current over the whole capture so far; null before the first sample. */
   avg_current_a: number | null;
+  /** Bytes the capture on show holds, and bytes its buffer takes when full. */
   buffer: { used: number; cap: number };
+  /** Sample rate the next capture will use. */
+  device_rate: number;
+  settings: { memory_limit_mb: number; battery_mah: number; /** View preferences kept between runs. */ ui: Record<string, boolean | number | string> };
+  memory: {
+    /** Most bytes one capture may take. */
+    limit: number;
+    /** Bytes a capture takes per second at `device_rate`. */
+    bytes_per_s: number;
+    /** How much a looping capture keeps at these settings, in seconds. */
+    loop_s: number;
+    /** RAM in the computer running the backend; null if unknown. */
+    ram: number | null;
+  };
 }
 
 export interface HelloMessage {

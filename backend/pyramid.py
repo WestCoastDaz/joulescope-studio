@@ -65,6 +65,34 @@ def plan_reductions(samples: int) -> list[int]:
     return reductions
 
 
+def _capacity(limit: int) -> tuple[list[int], int]:
+    """Reductions and ring size (a whole number of top-level blocks) for `limit` samples."""
+    reductions = plan_reductions(limit)
+    top = reductions[-1] if reductions else 1
+    return reductions, max(1, math.ceil(limit / top)) * top
+
+
+# Bytes per raw sample (I, V, P as float32, GPI as a byte) and per pyramid
+# entry (four float32 planes for each analog signal, two bytes for the GPIs).
+_RAW_BYTES = 3 * 4 + 1
+_ENTRY_BYTES = 3 * 4 * 4 + 2
+
+
+def store_bytes(limit: int) -> int:
+    """Memory a `SampleStore` of `limit` samples takes once it is full."""
+    reductions, capacity = _capacity(limit)
+    return capacity * _RAW_BYTES + sum(capacity // red for red in reductions) * _ENTRY_BYTES
+
+
+def samples_that_fit(budget: int) -> int:
+    """The largest capture, in samples, whose store fits in `budget` bytes."""
+    # The pyramid adds a little under 1/12 of an entry per sample.
+    n = max(0, int(budget / (_RAW_BYTES + _ENTRY_BYTES / 12)))
+    while n > 0 and store_bytes(n) > budget:
+        n -= max(1, n // 1000)
+    return n
+
+
 def _ring_write(ring: np.ndarray, pos: int, data: np.ndarray) -> None:
     """Write `data` at absolute position `pos`. `len(data)` must not exceed the ring."""
     size, k = len(ring), len(data)
@@ -148,9 +176,7 @@ class SampleStore:
         self.fs = fs
         self.limit = limit
         self.loop = loop
-        self.reductions = plan_reductions(limit)
-        top = self.reductions[-1] if self.reductions else 1
-        self.capacity = max(1, math.ceil(limit / top)) * top
+        self.reductions, self.capacity = _capacity(limit)
 
         self._i = np.empty(self.capacity, dtype=np.float32)
         self._v = np.empty(self.capacity, dtype=np.float32)

@@ -1,10 +1,7 @@
 <script lang="ts">
   import { DASH, fmtCurrent, fmtLife, fmtPower, fmtSI, fmtTime, fmtTimeAt } from '../../lib/format';
   import type { StatsResult } from '../../lib/protocol';
-  import { MAX_CSV_ROWS, activePair, client, csvRows, exportCsv, pairRange, ui } from '../../lib/state.svelte';
-
-  /** Battery capacity used for the life estimate. A setting later. */
-  const BATTERY_AH = 0.22;
+  import { MAX_CSV_ROWS, activePair, client, csvRows, exportCsv, pairRange, setSettings, ui } from '../../lib/state.svelte';
 
   const pair = $derived(activePair());
   const range = $derived(pairRange(pair));
@@ -68,11 +65,24 @@
     { k: 'Peak power', v: show(stats?.p_max, fmtPower) },
   ]);
 
-  // Capacity divided by the average current over the whole capture, in hours.
-  const life = $derived.by(() => {
-    const avg = ui.dev?.avg_current_a;
-    return avg != null && avg > 0 ? fmtLife(BATTERY_AH / avg) : DASH;
-  });
+  // ---- Battery life ----
+  // Capacity divided by an average current: how long a battery would last if
+  // the target went on drawing that average. The average is of the whole
+  // capture, or of the marked range when the user picks it.
+  let basis = $state<'capture' | 'pair'>('capture');
+  const mah = $derived(ui.dev?.settings.battery_mah ?? 220);
+  const pairAvg = $derived(range ? (stats?.i_avg ?? null) : null);
+  const usePair = $derived(basis === 'pair' && pairAvg !== null);
+  const avg = $derived(usePair ? pairAvg : (ui.dev?.avg_current_a ?? null));
+  const hours = $derived(avg !== null && avg > 0 ? mah / 1000 / avg : null);
+  const basisText = $derived(usePair && pair ? `between ${pair.label}1 and ${pair.label}2` : 'over the whole capture');
+
+  function setCapacity(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const value = Number(input.value);
+    if (Number.isFinite(value) && value > 0) setSettings({ battery_mah: value });
+    else input.value = String(mah);
+  }
 </script>
 
 {#if pair && range}
@@ -108,8 +118,32 @@
 </div>
 
 <div class="card life">
-  <div class="k">Battery life, {BATTERY_AH * 1000} mAh at the full-capture average</div>
-  <div class="big mono">{life}</div>
+  <div class="life-head">
+    <span class="life-title">Estimated battery life</span>
+    <div class="seg" role="group" aria-label="Average current to use">
+      <button type="button" aria-pressed={!usePair} onclick={() => (basis = 'capture')}>Whole capture</button>
+      <button type="button" aria-pressed={usePair} disabled={pairAvg === null} title={pairAvg === null ? 'Place a marker pair first' : ''} onclick={() => (basis = 'pair')}>
+        {pair?.label ?? 'A'}1–{pair?.label ?? 'A'}2
+      </button>
+    </div>
+  </div>
+  <div class="big mono">{hours === null ? DASH : fmtLife(hours)}</div>
+  <div class="sum mono">
+    {#if hours !== null && avg !== null}
+      {mah} mAh ÷ {fmtCurrent(avg)} = {hours >= 100 ? Math.round(hours).toLocaleString() : hours.toFixed(1)} h
+    {:else}
+      Needs a capture with a positive average current
+    {/if}
+  </div>
+  <label class="cap">
+    Battery capacity
+    <span><input type="number" min="0.001" step="any" value={mah} onchange={setCapacity} /> mAh</span>
+  </label>
+  <p class="note left">
+    How long a battery of this capacity would last if the target kept drawing the average current measured {basisText}. Capture at least one
+    full cycle of sleep and activity, or mark one with {pair?.label ?? 'A'}1–{pair?.label ?? 'A'}2, for the average to be typical. Real life is
+    shorter: this ignores self-discharge, cut-off voltage and temperature.
+  </p>
 </div>
 
 <style>
@@ -200,9 +234,76 @@
   .life {
     margin-top: 16px;
   }
-  .big {
-    font-size: 18px;
+  .life-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .life-title {
+    font-size: 12px;
     font-weight: 600;
-    margin-top: 4px;
+  }
+  .seg {
+    display: flex;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid var(--border-2);
+  }
+  .seg button {
+    height: 24px;
+    padding: 0 8px;
+    background: transparent;
+    color: var(--muted);
+    border: 0;
+    font-size: 11px;
+  }
+  .seg button + button {
+    border-left: 1px solid var(--border-2);
+  }
+  .seg button[aria-pressed='true'] {
+    background: #24364f;
+    color: var(--marker-hi);
+  }
+  .seg button:disabled {
+    color: var(--dim);
+    cursor: default;
+  }
+  .big {
+    font-size: 20px;
+    font-weight: 600;
+    margin-top: 8px;
+  }
+  .sum {
+    margin-top: 2px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .cap {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 12px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .cap input {
+    width: 76px;
+    height: 26px;
+    box-sizing: border-box;
+    padding: 0 6px;
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border-2);
+    font: inherit;
+    font-family: var(--mono, 'JetBrains Mono', monospace);
+    text-align: right;
+  }
+  .note.left {
+    margin: 10px 0 0;
+    font-size: 11px;
+    line-height: 1.45;
   }
 </style>

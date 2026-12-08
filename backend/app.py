@@ -18,12 +18,25 @@ from starlette.staticfiles import StaticFiles
 from . import files
 from .protocol import N_CHANNELS, pack_view
 from .session import Session
+from .settings import SettingsError
 from .sim import SimDevice
 from .trigger import TriggerError, parse_trigger
 
 MAX_PX = 8192
-MAX_DURATION_S = 600.0
+MAX_DURATION_S = 86400.0  # the memory limit is what really bounds a capture
 STATE_PUSH_S = 0.05  # 20 Hz while a capture is running
+
+
+class _Frontend(StaticFiles):
+    """The built frontend. Pages are always revalidated, so a rebuilt app never
+    shows a page the web view kept from the previous build; the script and
+    style files have a hash in their names and can be kept."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if response.headers.get("content-type", "").startswith("text/html"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 class BadRequest(Exception):
@@ -140,7 +153,7 @@ def create_app(session: Session, static_dir: str | None = None) -> FastAPI:
 
     if static_dir:
         # Last, so it only catches paths the API does not handle.
-        app.mount("/", StaticFiles(directory=static_dir, html=True), name="frontend")
+        app.mount("/", _Frontend(directory=static_dir, html=True), name="frontend")
     return app
 
 
@@ -215,6 +228,15 @@ async def _handle(conn: Connection, session: Session, text: str | None) -> None:
             try:
                 session.set_trigger(parse_trigger(msg))
             except TriggerError as e:
+                raise BadRequest(str(e)) from e
+
+        elif kind == "settings.set":
+            changes = msg.get("settings")
+            if not isinstance(changes, dict):
+                raise BadRequest("settings must be an object")
+            try:
+                await asyncio.to_thread(session.update_settings, changes)
+            except SettingsError as e:
                 raise BadRequest(str(e)) from e
 
         elif kind == "capture.stop":

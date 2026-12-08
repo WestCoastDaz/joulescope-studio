@@ -1,11 +1,15 @@
 <script lang="ts">
   import { fmtTime } from '../../lib/format';
-  import { MIN_MAX_MODES, setMinMax, type MinMaxMode, activePair, fit, followLive, pairRange, panBy, toggleDigital, toggleGrid, ui, zoomBy, zoomToMarkers } from '../../lib/state.svelte';
+  import { MIN_MAX_MODES, setMinMax, type MinMaxMode, activePair, fit, pairRange, togglePin, panBy, toggleDigital, toggleGrid, ui, zoomBy, zoomToMarkers } from '../../lib/state.svelte';
 
   const span = $derived(ui.view.t1 - ui.view.t0);
   const pair = $derived(activePair());
   const label = $derived(pair?.label ?? 'A');
-  const parked = $derived((ui.dev?.wave ?? false) && !ui.follow);
+  // While a capture runs the buttons show what is pinned now; otherwise what
+  // the next capture will start with.
+  const live = $derived(!!ui.dev && ui.dev.wave && !ui.dev.armed);
+  const pinLeft = $derived(live ? ui.pinLeft : ui.pins.left);
+  const pinRight = $derived(live ? ui.follow : ui.pins.right);
 </script>
 
 <div class="toolbar">
@@ -19,10 +23,14 @@
     <button type="button" class="icon small" aria-label="Pan right" onclick={() => panBy(0.4 * span)}>›</button>
   </div>
   <button type="button" class="to-sel" disabled={!pairRange(pair)} onclick={zoomToMarkers}>Zoom to {label}1–{label}2</button>
-  {#if parked}
-    <!-- Shown when the user has navigated away from a running capture. -->
-    <button type="button" class="to-sel live" onclick={followLive}>Jump to live</button>
-  {/if}
+  <div class="group pins">
+    <button type="button" class="pin" aria-pressed={pinLeft} title="Pin left: while capturing, keep the left edge on the oldest data. With both pinned the whole capture stays in view." onclick={() => togglePin('left')}>
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2v10M12 7H5M8 4L5 7l3 3" /></svg>Pin left
+    </button>
+    <button type="button" class="pin" aria-pressed={pinRight} title="Pin right: while capturing, keep the right edge on the newest data. Panning lets go of both pins." onclick={() => togglePin('right')}>
+      Pin right<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10M2 7h7M6 4l3 3-3 3" /></svg>
+    </button>
+  </div>
   <button type="button" class="to-sel" aria-pressed={!ui.hideDigital} onclick={toggleDigital}>{ui.hideDigital ? 'Show GPI' : 'Hide GPI'}</button>
   <button type="button" class="to-sel" aria-pressed={!ui.hideGrid} onclick={toggleGrid}>{ui.hideGrid ? 'Show grid' : 'Hide grid'}</button>
   <label class="to-sel minmax" title="How Current, Voltage and Power show the min and max of each pixel">
@@ -103,8 +111,18 @@
     color: var(--dim);
     cursor: default;
   }
-  .to-sel.live {
-    border-color: var(--marker);
+  .pin {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  .group .pin {
+    color: var(--muted);
+  }
+  .group .pin[aria-pressed='true'] {
+    background: #24364f;
     color: var(--marker-hi);
   }
   .span {

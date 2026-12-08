@@ -81,6 +81,14 @@ reloads on save.
 The version shown in Finder is `VERSION` in the spec file; keep it in step
 with `pyproject.toml`.
 
+## Settings
+
+Everything the app remembers is in `~/Library/Application Support/Joulescope Studio/settings.json`: the memory limit, sample rate and battery capacity, the view preferences (grid, min/max mode, pins, duration, GPI rows) and the last trigger. Delete the file to go back to the defaults.
+
+## Icon
+
+`packaging/icon.icns` is drawn by `packaging/make_icon.py`. To change the design, edit the script and run `uv run --no-project --with pillow python packaging/make_icon.py`, then build again. Finder can keep showing the old icon for a while; `touch "dist/Joulescope Studio.app"` usually refreshes it.
+
 ## Limits
 
 - **Not signed or notarised.** The app runs on the Mac that built it. A copy
@@ -88,7 +96,5 @@ with `pyproject.toml`.
   Developer ID and notarised.
 - **One architecture.** The bundle matches the Mac it was built on (Apple
   Silicon or Intel); it is not a universal build.
-- **Default icon.** No app icon has been made yet. To add one, pass
-  `icon="packaging/icon.icns"` to `BUNDLE` in the spec file.
 - **One program per device.** Quit the stock Joulescope UI, and any backend
   started with `python -m backend`, before opening the app on real hardware.
