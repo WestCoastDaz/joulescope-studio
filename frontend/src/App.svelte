@@ -34,7 +34,6 @@
   .body {
     flex: 1;
     min-height: 0;
-    display: flex;
-    flex-wrap: wrap;
+    display: flex; /* no wrapping: a wrapped line grows to its content and pushes the toolbar out of view */
   }
 </style>
