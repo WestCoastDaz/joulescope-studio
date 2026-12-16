@@ -26,6 +26,9 @@ from .sim import SimDevice
 TITLE = "Joulescope Studio"
 CAPTURE_S = 10.0
 _FIRST_POSITION = (100, 100)  # where a window opens before it is moved to its saved place
+# The page needs 760 px of height (App.svelte); the rest is room for the title bar,
+# which macOS counts as part of the window.
+_MIN_SIZE = (1100, 800)
 
 _ERROR_PAGE = """<!doctype html>
 <meta charset="utf-8">
@@ -206,9 +209,9 @@ def main() -> int:
     window = launcher._window = webview.create_window(
         TITLE,
         js_api=launcher,
-        width=saved.get("width", 1440),
-        height=saved.get("height", 900),
-        min_size=(1100, 700),
+        width=max(_MIN_SIZE[0], saved.get("width", 1440)),
+        height=max(_MIN_SIZE[1], saved.get("height", 900)),  # an older version may have saved less
+        min_size=_MIN_SIZE,
         background_color="#17191c",
         **place,
         **page,
