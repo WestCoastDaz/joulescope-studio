@@ -66,3 +66,11 @@ See [docs/building-macos.md](docs/building-macos.md) for requirements, options a
 All seven milestones: simulator backend, frontend shell, live capture with Start/Stop (fixed length or looping), the timeline engine (min/max pyramid, zoom, pan, fit, overview), draggable timing markers with measurements, and device controls on the simulator and a real JS220 (multimeter, cut/restore power, fuse status and reset), and triggers (GPI edge and current level conditions, pre-trigger, single or repeat), and files (Open and Save in JLS format, compatible with the official Joulescope UI, and CSV export of the range between a marker pair). The WebSocket format is in `docs/protocol.md`.
 
 Add `--prefill` to the backend command to start with a finished 10 s capture already loaded.
+
+## License
+
+Copyright 2026 Darren Beckwith. Licensed under the [Apache License 2.0](LICENSE).
+
+Portions follow the official [Joulescope UI](https://github.com/jetperch/pyjoulescope_ui) and [Joulescope driver](https://github.com/jetperch/joulescope_driver), Copyright Jetperch LLC, also under Apache 2.0. The source files concerned say so in their header comments.
+
+This is an independent project, not an official Jetperch product.
