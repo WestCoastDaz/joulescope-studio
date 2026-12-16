@@ -12,6 +12,8 @@ export type PanelTab = 'meas' | 'markers' | 'trig';
 export interface MarkerPair {
   id: number;
   label: string;
+  /** The pair's own colour, used for its lines, tags and shaded span. */
+  color: string;
   a: number;
   b: number | null;
 }
@@ -75,8 +77,32 @@ function applyPrefs(p: Record<string, unknown>): void {
   if (typeof p.hideGrid === 'boolean') ui.hideGrid = p.hideGrid;
   const mode = MIN_MAX_MODES.find((m) => m.value === p.minMax);
   if (mode) ui.minMax = mode.value;
+  if (p.tab === 'meas' || p.tab === 'markers' || p.tab === 'trig') ui.tab = p.tab;
+  if (typeof p.panelOpen === 'boolean') ui.panelOpen = p.panelOpen;
   if (typeof p.pins === 'string') ui.pins = { left: p.pins.includes('l'), right: p.pins.includes('r') };
   if (typeof p.duration === 'number' && (p.duration === 0 || DURATIONS.includes(p.duration))) ui.duration = p.duration;
+}
+
+/** Show one of the right-hand panels, pulling the panel out if it is closed. */
+export function setTab(tab: PanelTab): void {
+  if (ui.tab !== tab) {
+    ui.tab = tab;
+    savePref('tab', tab);
+  }
+  setPanelOpen(true);
+}
+
+export function setPanelOpen(open: boolean): void {
+  if (ui.panelOpen === open) return;
+  ui.panelOpen = open;
+  savePref('panelOpen', open);
+}
+
+/** A click on the icon rail: the open panel's own icon pushes it back in, any
+ *  other pulls that panel out. */
+export function railClick(tab: PanelTab): void {
+  if (ui.panelOpen && ui.tab === tab) setPanelOpen(false);
+  else setTab(tab);
 }
 
 export function setMinMax(mode: MinMaxMode): void {
@@ -117,6 +143,8 @@ export const ui = $state({
   minMax: 'fill2' as MinMaxMode,
 
   tab: 'meas' as PanelTab,
+  /** Whether the right-hand panel is pulled out; closed leaves just its icon rail. */
+  panelOpen: true,
   /** Newest multimeter reading; null until the first one after it starts. */
   meter: null as MeterMessage | null,
   /** A problem the backend reported, shown in the status bar for a few seconds. */
@@ -364,7 +392,7 @@ function minSpan(): number {
   return MIN_SPAN_SAMPLES / (ui.dev?.sample_rate ?? ui.device?.sample_rate ?? 1e6);
 }
 
-function isRunning(): boolean {
+export function isRunning(): boolean {
   return ui.dev?.wave ?? false;
 }
 
@@ -465,13 +493,17 @@ export function pairRange(pair: MarkerPair | undefined): { t0: number; t1: numbe
   return { t0: Math.min(pair.a, pair.b), t1: Math.max(pair.a, pair.b) };
 }
 
+/** One colour per pair letter, chosen to stand apart from each other and from
+ *  the channel colours, and dark enough for white text. They repeat after F. */
+export const PAIR_COLORS = ['#3b82f6', '#d6409f', '#0f9d8a', '#e5611a', '#8b5cf6', '#5c9a1f'];
+
 function addPair(a: number, b: number | null): MarkerPair {
   // Labels run A, B, C ... and start over once every pair has been removed.
   const used = new Set(ui.pairs.map((p) => p.label));
   let n = 0;
   while (used.has(pairLabel(n))) n++;
   const id = ui.nextPairId++;
-  ui.pairs.push({ id, label: pairLabel(n), a, b });
+  ui.pairs.push({ id, label: pairLabel(n), color: PAIR_COLORS[n % PAIR_COLORS.length], a, b });
   ui.activePair = id;
   return ui.pairs[ui.pairs.length - 1];
 }
@@ -509,6 +541,30 @@ export function dropMarker(t: number): void {
   }
 }
 
+/** Shift+M: a whole pair centred on `t`, a fifth of the view wide. */
+export function addPairAt(t: number): void {
+  const half = 0.1 * (ui.view.t1 - ui.view.t0);
+  const ext = extent();
+  const clamp = (x: number) => Math.min(ext.t1, Math.max(ext.t0, x));
+  addPair(clamp(t - half), clamp(t + half));
+}
+
+/** The 1 and 2 keys: move that marker of the active pair to `t`. With no pair
+ *  yet, 1 starts one; 2 also places a second marker that is still missing. */
+export function moveMarker(which: 'a' | 'b', t: number): void {
+  const pair = activePair();
+  if (pair) pair[which] = t;
+  else if (which === 'a') addPair(t, null);
+}
+
+/** The [ and ] keys: make the next or previous pair the active one. */
+export function cyclePair(step: 1 | -1): void {
+  const n = ui.pairs.length;
+  if (n === 0) return;
+  const i = ui.pairs.findIndex((p) => p.id === ui.activePair);
+  ui.activePair = ui.pairs[(i + step + n) % n].id;
+}
+
 export function removePair(id: number): void {
   ui.pairs = ui.pairs.filter((p) => p.id !== id);
   if (ui.activePair === id) ui.activePair = ui.pairs[ui.pairs.length - 1]?.id ?? null;
@@ -535,7 +591,7 @@ export function sendTrigger(): void {
 export function addTrigger(cond: TriggerCondition): void {
   ui.triggers.push({ ...cond, id: ui.nextTriggerId++ });
   if (ui.duration === 0) ui.duration = 10; // a triggered capture has a fixed length
-  ui.tab = 'trig';
+  setTab('trig');
   sendTrigger();
 }
 

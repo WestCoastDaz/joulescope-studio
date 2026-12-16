@@ -1,8 +1,8 @@
 <script lang="ts">
   import { DASH, fmtCurrent, fmtPower, fmtVoltage } from '../../lib/format';
   import type { ChannelInfo, ViewFrame } from '../../lib/protocol';
-  import { rowLayout, ui } from '../../lib/state.svelte';
-  import { autoRange } from '../../render/autoscale';
+  import { isRunning, rowLayout, ui } from '../../lib/state.svelte';
+  import { dataExtent, HeldExtent, niceRange } from '../../render/autoscale';
   import TraceCanvas from './TraceCanvas.svelte';
 
   let { channel, frame }: { channel: ChannelInfo; frame: ViewFrame | null } = $props();
@@ -14,7 +14,22 @@
   // Analog rows scale to what is in view; the layout's range is the fallback
   // before any data arrives. The smallest spans keep noise from filling a row.
   const MIN_SPAN: Record<string, number> = { i: 1e-6, v: 0.01, p: 1e-6 };
-  const scale = $derived((analog && autoRange(frame, channel.id, MIN_SPAN[channel.key] ?? 1e-6, ui.minMax === 'off')) || layout);
+  // While a live trace scrolls, the scale is held steady: it grows at once but
+  // shrinks only after the data has stayed small for a while. A zoom or a
+  // change of display mode starts it again from what is in view.
+  const hold = new HeldExtent();
+  const scale = $derived.by(() => {
+    const meanOnly = ui.minMax === 'off';
+    let extent = analog ? dataExtent(frame, channel.id, meanOnly) : null;
+    if (!extent) return layout;
+    if (isRunning() && ui.follow) {
+      const span = ui.pinLeft ? 'all' : (ui.view.t1 - ui.view.t0).toPrecision(6);
+      extent = hold.update(extent, performance.now(), `${meanOnly}|${span}`);
+    } else {
+      hold.reset();
+    }
+    return niceRange(extent, MIN_SPAN[channel.key] ?? 1e-6);
+  });
   const rangeText = $derived(
     scale === layout ? layout.range : `${format(scale.lo)} to ${format(scale.hi)}`,
   );

@@ -72,6 +72,11 @@ class Session:
         self._trigger_s: float | None = None  # where the trigger sits in self.store
         self._meter_on = False
         self._meter: tuple[int, MeterReading] | None = None  # (sequence number, newest reading)
+        if self.settings.meter:  # it was running when the previous run ended
+            try:
+                self.meter_start()
+            except Exception:
+                pass
 
     @property
     def running(self) -> bool:
@@ -126,7 +131,7 @@ class Session:
                     value = {**self.settings.ui, **value}  # preferences are set one at a time
                     if len(value) > settings_mod.UI_MAX_KEYS:
                         raise settings_mod.SettingsError("too many view preferences")
-                if key != "trigger":  # the trigger is set with `trigger.set`
+                if key not in ("trigger", "meter"):  # those follow `trigger.set` and the multimeter itself
                     setattr(self.settings, key, value)
             if settings_mod.asdict(self.settings) != before:
                 settings_mod.save(self.settings, self._settings_path)
@@ -275,15 +280,25 @@ class Session:
             self._meter = None
             self.device.meter_start(self._on_meter)
             self._meter_on = True
+            self._remember_meter(True)
             self._version += 1
 
-    def meter_stop(self) -> None:
+    def meter_stop(self, remember: bool = True) -> None:
+        """`remember=False` is for shutting down: the multimeter stops, but the
+        next run still starts it."""
         with self._control:
             if not self._meter_on:
                 return
             self.device.meter_stop()
             self._meter_on = False
+            if remember:
+                self._remember_meter(False)
             self._version += 1
+
+    def _remember_meter(self, on: bool) -> None:
+        if self.settings.meter != on:
+            self.settings.meter = on
+            settings_mod.save(self.settings, self._settings_path)
 
     def _on_meter(self, reading: MeterReading) -> None:
         """Device thread: keep only the newest reading for connections to pick up."""

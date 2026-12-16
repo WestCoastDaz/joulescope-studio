@@ -65,7 +65,7 @@
   {/if}
   {#each drawn as d (d.pair.id)}
     {#if d.band}
-      <div class="band" class:active={d.active} style:left="{d.band.left}%" style:width="{d.band.width}%"></div>
+      <div class="band" class:active={d.active} style:--c={d.pair.color} style:left="{d.band.left}%" style:width="{d.band.width}%"></div>
     {/if}
     {#each [['a', d.a, 1], ['b', d.b, 2]] as const as [which, at, n] (which)}
       {#if at !== null && visible(at)}
@@ -73,6 +73,7 @@
         <div
           class="marker"
           class:active={d.active}
+          style:--c={d.pair.color}
           style:left="{at}%"
           onpointerdown={(e) => onpointerdown(e, d.pair, which)}
           {onpointermove}
@@ -118,10 +119,10 @@
     position: absolute;
     top: 0;
     bottom: 0;
-    background: rgba(127, 179, 255, 0.04);
+    background: color-mix(in srgb, var(--c) 7%, transparent);
   }
   .band.active {
-    background: rgba(127, 179, 255, 0.08);
+    background: color-mix(in srgb, var(--c) 13%, transparent);
   }
   /* A 10 px wide grab strip centred on the 2 px line. */
   .marker {
@@ -145,13 +146,13 @@
     bottom: 0;
     left: 4px;
     width: 2px;
-    background: var(--marker-hi);
+    background: color-mix(in srgb, var(--c) 65%, white);
   }
   .marker span {
     position: absolute;
     top: 4px;
     left: 4px;
-    background: var(--marker);
+    background: var(--c);
     color: #fff;
     font-weight: 700;
     font-size: 11px;

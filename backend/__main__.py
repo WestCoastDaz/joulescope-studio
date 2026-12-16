@@ -49,7 +49,7 @@ def main() -> int:
         uvicorn.run(create_app(session), host=args.host, port=args.port)
     finally:
         session.stop_capture()
-        session.meter_stop()
+        session.meter_stop(remember=False)
         device.close()
     return 0
 

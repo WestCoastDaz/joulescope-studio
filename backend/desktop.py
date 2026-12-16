@@ -12,6 +12,7 @@ import html
 import socket
 import sys
 import threading
+import time
 from pathlib import Path
 
 import uvicorn
@@ -19,11 +20,12 @@ import webview
 
 from .app import create_app
 from .session import Session
-from .settings import default_path
+from .settings import SettingsError, default_path, load, save
 from .sim import SimDevice
 
 TITLE = "Joulescope Studio"
 CAPTURE_S = 10.0
+_FIRST_POSITION = (100, 100)  # where a window opens before it is moved to its saved place
 
 _ERROR_PAGE = """<!doctype html>
 <meta charset="utf-8">
@@ -68,7 +70,8 @@ class Launcher:
     """Opens the device, runs the server on a background thread, and is the
     object the error page calls to try again."""
 
-    def __init__(self, device_path: str | None, port: int):
+    def __init__(self, device_path: str | None, port: int, settings_path: Path | None = None):
+        self._settings_path = settings_path or default_path()
         self._device_path = device_path
         self._port = port
         self._window = None
@@ -77,6 +80,60 @@ class Launcher:
         self._server: uvicorn.Server | None = None
         self._thread: threading.Thread | None = None
         self._url: str | None = None
+        self._geometry: dict = {}  # the window's place as last reported
+
+    # ---- Window size and position, kept between runs ----
+
+    def saved_window(self) -> dict | None:
+        """Where the window was when the app last closed, if that is still on a screen."""
+        saved = (self._session.settings if self._session else load(self._settings_path)).window
+        if not saved:
+            return None
+        try:
+            screens = webview.screens
+        except Exception:
+            screens = []
+        # The title bar's left end must be on some screen, or the window could not be reached.
+        on_screen = any(
+            s.x - saved["width"] + 120 <= saved["x"] <= s.x + s.width - 120 and s.y - 60 <= saved["y"] <= s.y + s.height - 120
+            for s in screens
+        )
+        return saved if on_screen or not screens else {"width": saved["width"], "height": saved["height"]}
+
+    def _on_shown(self, saved: dict) -> None:
+        """Move the new window to its saved position, if it has one, and note
+        where it ended up. `move` counts from an origin that depends on the
+        screens, so find it from where the window is and correct, twice in
+        case the first move crossed screens."""
+        w = self._window
+        rel = _FIRST_POSITION
+        try:
+            for _ in range(2 if "x" in saved else 0):
+                time.sleep(0.25)
+                rel = (rel[0] + saved["x"] - w.x, rel[1] + saved["y"] - w.y)
+                w.move(*rel)
+            time.sleep(0.25)
+            self._geometry.update(x=w.x, y=w.y, width=w.width, height=w.height)
+        except Exception:
+            pass  # stays where it opened
+
+    def _track(self, **changed) -> None:
+        self._geometry.update(changed)
+
+    def _save_window(self) -> None:
+        """Remember the window's place, from what its move and resize events
+        last said (by the time the app shuts down the window itself is gone)."""
+        if not all(k in self._geometry for k in ("x", "y", "width", "height")):
+            return
+        try:
+            if self._session is not None:
+                self._session.update_settings({"window": self._geometry})
+            else:
+                settings = load(self._settings_path)
+                settings.window = {k: round(self._geometry[k]) for k in ("x", "y", "width", "height")}
+                save(settings, self._settings_path)
+        except SettingsError:
+            pass
 
     # Called from the error page (and so named without an underscore).
     def retry(self) -> str | None:
@@ -104,7 +161,7 @@ class Launcher:
         except RuntimeError as e:
             return str(e)
         self._device = device
-        self._session = Session(device, capacity_s=CAPTURE_S, settings_path=default_path())
+        self._session = Session(device, capacity_s=CAPTURE_S, settings_path=self._settings_path)
 
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -117,12 +174,13 @@ class Launcher:
         return None
 
     def _shutdown(self) -> None:
+        self._save_window()
         if self._server is not None:
             self._server.should_exit = True
             self._thread.join(timeout=5)
         if self._session is not None:
             self._session.stop_capture()
-            self._session.meter_stop()
+            self._session.meter_stop(remember=False)
         if self._device is not None:
             self._device.close()
 
@@ -132,19 +190,32 @@ def main() -> int:
     parser.add_argument("--sim", action="store_true", help="use the simulated JS220 instead of hardware")
     parser.add_argument("--device", help="driver path of the JS220 to use, such as u/js220/000123")
     parser.add_argument("--port", type=int, default=0, help="local port to serve on (default: any free port)")
+    parser.add_argument("--settings", type=Path, help="where settings are kept (default: the user's configuration folder)")
     args, _ = parser.parse_known_args()  # macOS may add its own arguments when launching an app
 
     if not (frontend_dir() / "index.html").is_file():
         print(f"error: no built frontend at {frontend_dir()}; run `npm run build` in frontend/", file=sys.stderr)
         return 1
 
-    launcher = Launcher(args.device, args.port)
+    launcher = Launcher(args.device, args.port, args.settings)
     error = launcher._start(args.sim)
     webview.settings["ALLOW_DOWNLOADS"] = True  # Save and Export CSV are downloads
     page = {"url": launcher._url} if error is None else {"html": _ERROR_PAGE.format(message=html.escape(error))}
-    launcher._window = webview.create_window(
-        TITLE, js_api=launcher, width=1440, height=900, min_size=(1100, 700), background_color="#17191c", **page
+    saved = launcher.saved_window() or {}
+    place = {"x": _FIRST_POSITION[0], "y": _FIRST_POSITION[1]} if "x" in saved else {}
+    window = launcher._window = webview.create_window(
+        TITLE,
+        js_api=launcher,
+        width=saved.get("width", 1440),
+        height=saved.get("height", 900),
+        min_size=(1100, 700),
+        background_color="#17191c",
+        **place,
+        **page,
     )
+    window.events.shown += lambda: launcher._on_shown(saved)
+    window.events.moved += lambda x, y: launcher._track(x=x, y=y)
+    window.events.resized += lambda width, height: launcher._track(width=width, height=height)
     try:
         webview.start(private_mode=False)  # so view preferences are remembered
     finally:

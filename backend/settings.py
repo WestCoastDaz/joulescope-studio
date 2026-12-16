@@ -37,6 +37,9 @@ class Settings:
     ui: dict = field(default_factory=dict)
     # The last trigger, as `TriggerConfig.to_json()` gives it; None for none.
     trigger: dict | None = None
+    meter: bool = False  # whether the multimeter was running
+    # The app window's place on screen: {"x", "y", "width", "height"} in pixels.
+    window: dict | None = None
 
 
 def default_path() -> Path:
@@ -86,6 +89,19 @@ def checked(changes: dict) -> dict:
             out[key] = _number(value, key, 0.001, BATTERY_MAX_MAH)
         elif key == "ui":
             out[key] = _checked_ui(value)
+        elif key == "meter":
+            if not isinstance(value, bool):
+                raise SettingsError("meter must be a boolean")
+            out[key] = value
+        elif key == "window":
+            if not isinstance(value, dict):
+                raise SettingsError("window must be an object")
+            out[key] = {
+                "x": round(_number(value.get("x"), "window.x", -100_000, 100_000)),
+                "y": round(_number(value.get("y"), "window.y", -100_000, 100_000)),
+                "width": round(_number(value.get("width"), "window.width", 200, 20_000)),
+                "height": round(_number(value.get("height"), "window.height", 200, 20_000)),
+            }
         elif key == "trigger":
             if value is not None and not isinstance(value, dict):
                 raise SettingsError("trigger must be an object")

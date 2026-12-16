@@ -88,7 +88,7 @@
 {#if pair && range}
   <div class="card">
     <div class="head">
-      <span class="badge">{pair.label}1 → {pair.label}2</span>
+      <span class="badge" style:background={pair.color}>{pair.label}1 → {pair.label}2</span>
       <span class="dt mono">{fmtTime(range.t1 - range.t0)}</span>
     </div>
     <div class="window mono">

@@ -43,7 +43,7 @@
   </label>
   <span class="span mono">{fmtTime(span)} / view</span>
   <div class="spacer"></div>
-  <span class="hint">Scroll to zoom · Drag to pan · Shift-drag to measure · M for marker</span>
+  <span class="hint">Scroll to zoom · Drag to pan · Shift-drag to measure · M for marker · Shift+M for a pair</span>
 </div>
 
 <style>

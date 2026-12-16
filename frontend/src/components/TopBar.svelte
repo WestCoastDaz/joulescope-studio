@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fmtBytes, fmtDuration, fmtSampleRate } from '../lib/format';
   import SettingsMenu from './SettingsMenu.svelte';
-  import { DURATIONS, fits, saveDuration, openCapture, saveCapture, clearTriggers, describeTrigger, resetFuse, setPower, startCapture, stopCapture, toggleMeter, ui } from '../lib/state.svelte';
+  import { setTab, DURATIONS, fits, saveDuration, openCapture, saveCapture, clearTriggers, describeTrigger, resetFuse, setPower, startCapture, stopCapture, toggleMeter, ui } from '../lib/state.svelte';
 
   // Cut/Restore power and fuse Reset change what the target sees, so each is
   // sent only from its own button's click.
@@ -106,7 +106,7 @@
   </label>
 
   <div class="chip trigger">
-    <button type="button" class="open" onclick={() => (ui.tab = 'trig')}>
+    <button type="button" class="open" onclick={() => setTab('trig')}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 18h6V6h6v12h6" /></svg>
       <span class="muted">Trigger</span><span class="strong">{trigChip}</span>
     </button>

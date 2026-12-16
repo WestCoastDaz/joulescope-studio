@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ViewFrame } from '../../lib/protocol';
-  import { unpin, beginMeasure, client, dropMarker, extent, fit, panBy, setView, ui, visibleChannels, zoomAt, zoomBy, type MarkerPair } from '../../lib/state.svelte';
+  import { unpin, addPairAt, beginMeasure, client, cyclePair, dropMarker, moveMarker, removePair, extent, fit, panBy, setView, ui, visibleChannels, zoomAt, zoomBy, type MarkerPair } from '../../lib/state.svelte';
   import ChannelRow from './ChannelRow.svelte';
   import HoverReadout from './HoverReadout.svelte';
   import MarkerOverlay from './MarkerOverlay.svelte';
@@ -139,6 +139,9 @@
     const el = e.target as HTMLElement | null;
     if (e.ctrlKey || e.metaKey || e.altKey || el?.closest('input, select, textarea')) return;
     const span = ui.view.t1 - ui.view.t0;
+    const hasData = (ui.dev?.captured_s ?? 0) > 0;
+    // Markers go where the pointer is, or mid-view when it is elsewhere.
+    const at = hover ?? (ui.view.t0 + ui.view.t1) / 2;
     switch (e.key) {
       case 'f':
       case 'F':
@@ -153,8 +156,27 @@
         zoomBy(3);
         break;
       case 'm':
-      case 'M':
-        if ((ui.dev?.captured_s ?? 0) > 0) dropMarker(hover ?? (ui.view.t0 + ui.view.t1) / 2);
+        if (hasData) dropMarker(at);
+        break;
+      case 'M': // Shift+M (or caps lock): a whole pair at once
+        if (hasData) (e.shiftKey ? addPairAt : dropMarker)(at);
+        break;
+      case '1':
+        if (hasData) moveMarker('a', at);
+        break;
+      case '2':
+        if (hasData) moveMarker('b', at);
+        break;
+      case 'Delete':
+      case 'Backspace':
+        if (ui.activePair === null) return;
+        removePair(ui.activePair);
+        break;
+      case '[':
+        cyclePair(-1);
+        break;
+      case ']':
+        cyclePair(1);
         break;
       case 'ArrowLeft':
         panBy(-0.2 * span);

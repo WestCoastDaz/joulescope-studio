@@ -83,7 +83,7 @@ with `pyproject.toml`.
 
 ## Settings
 
-Everything the app remembers is in `~/Library/Application Support/Joulescope Studio/settings.json`: the memory limit, sample rate and battery capacity, the view preferences (grid, min/max mode, pins, duration, GPI rows) and the last trigger. Delete the file to go back to the defaults.
+Everything the app remembers is in `~/Library/Application Support/Joulescope Studio/settings.json`: the memory limit, sample rate and battery capacity, the view preferences (grid, min/max mode, pins, duration, GPI rows, open panel), the last trigger, whether the multimeter was running, and the window's size and position. A window saved on a screen that is no longer connected opens at the default place with its saved size. Delete the file to go back to the defaults.
 
 ## Icon
 

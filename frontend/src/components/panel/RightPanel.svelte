@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { ui, type PanelTab } from '../../lib/state.svelte';
+  import { railClick, ui, type PanelTab } from '../../lib/state.svelte';
   import MarkersPanel from './MarkersPanel.svelte';
   import MeasurementsPanel from './MeasurementsPanel.svelte';
   import TriggerPanel from './TriggerPanel.svelte';
 
-  // One panel at a time, chosen from the icon rail on the right edge.
+  // A drawer on the right edge. The icon rail is always there; clicking an icon
+  // pulls that panel out, and clicking the open panel's icon pushes it back in.
   // `icon` is an SVG path on a 24 x 24 grid.
   const tabs: { id: PanelTab; label: string; icon: string }[] = [
     { id: 'meas', label: 'Measurements', icon: 'M3 6h18M3 12h18M3 18h18M8 3v6M16 9v6M11 15v6' },
@@ -15,8 +16,14 @@
 </script>
 
 <aside>
+  <div class="drawer" class:open={ui.panelOpen} inert={!ui.panelOpen}>
   <div class="panel">
-    <div class="title">{title}</div>
+    <div class="title">
+      {title}
+      <button type="button" class="close" aria-label="Close panel" title="Close panel" onclick={() => railClick(ui.tab)}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+      </button>
+    </div>
     <div class="content">
       {#if ui.tab === 'meas'}
         <MeasurementsPanel />
@@ -27,9 +34,10 @@
       {/if}
     </div>
   </div>
+  </div>
   <nav aria-label="Panels">
     {#each tabs as tab (tab.id)}
-      <button type="button" class:active={ui.tab === tab.id} aria-label={tab.label} aria-pressed={ui.tab === tab.id} title={tab.label} onclick={() => (ui.tab = tab.id)}>
+      <button type="button" class:active={ui.panelOpen && ui.tab === tab.id} aria-label={tab.label} aria-expanded={ui.panelOpen && ui.tab === tab.id} title={ui.panelOpen && ui.tab === tab.id ? `Close ${tab.label}` : tab.label} onclick={() => railClick(tab.id)}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d={tab.icon} /></svg>
       </button>
     {/each}
@@ -38,25 +46,61 @@
 
 <style>
   aside {
-    flex: 1 1 320px;
-    max-width: 360px;
-    min-width: 300px;
+    --panel-w: 308px;
+    flex: 0 0 auto;
     display: flex;
     min-height: 0;
     border-left: 1px solid var(--border);
     background: var(--panel);
   }
+  /* The drawer's width slides between nothing and the panel's width; the
+     panel inside keeps its full width so its contents do not reflow. */
+  .drawer {
+    width: 0;
+    overflow: hidden;
+    visibility: hidden;
+    transition: width 0.16s ease, visibility 0s 0.16s;
+  }
+  .drawer.open {
+    width: var(--panel-w);
+    visibility: visible;
+    transition: width 0.16s ease;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .drawer,
+    .drawer.open {
+      transition: none;
+    }
+  }
   .panel {
-    flex: 1;
+    width: var(--panel-w);
+    height: 100%;
     display: flex;
     flex-direction: column;
-    min-width: 0;
   }
   .title {
-    padding: 14px 16px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 8px 7px 16px;
     font-weight: 600;
     font-size: 14px;
     border-bottom: 1px solid var(--border);
+  }
+  .close {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .close:hover {
+    background: var(--panel-2);
+    color: var(--text);
   }
   .content {
     flex: 1;

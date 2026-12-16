@@ -103,7 +103,8 @@ def test_settings_are_kept_between_runs(tmp_path):
     first = Session(SimDevice(), settings_path=path)
     first.update_settings({"memory_limit_mb": 500, "battery_mah": 1000, "sample_rate": 50_000})
     assert json.loads(path.read_text()) == {
-        "memory_limit_mb": 500, "sample_rate": 50_000, "battery_mah": 1000.0, "ui": {}, "trigger": None
+        "memory_limit_mb": 500, "sample_rate": 50_000, "battery_mah": 1000.0, "ui": {}, "trigger": None,
+        "meter": False, "window": None,
     }
 
     second = Session(SimDevice(), settings_path=path)
@@ -189,3 +190,22 @@ def test_unchanged_settings_are_not_rewritten(tmp_path):
 def test_bad_view_preferences_are_rejected(session, ui):
     with pytest.raises(SettingsError):
         session.update_settings({"ui": ui})
+
+
+def test_multimeter_and_window_are_kept_between_runs(tmp_path):
+    path = tmp_path / "settings.json"
+    first = Session(SimDevice(), settings_path=path)
+    first.meter_start()
+    first.update_settings({"window": {"x": 1700.0, "y": -20, "width": 1200, "height": 800}})
+    first.meter_stop(remember=False)  # shutting down
+
+    second = Session(SimDevice(), settings_path=path)
+    try:
+        assert second.state()["meter"]  # running again without being asked
+        assert second.settings.window == {"x": 1700, "y": -20, "width": 1200, "height": 800}
+    finally:
+        second.meter_stop()  # the user stopped it: stays off next time
+    third = Session(SimDevice(), settings_path=path)
+    assert not third.state()["meter"]
+    with pytest.raises(SettingsError):
+        third.update_settings({"window": {"x": 0, "y": 0, "width": 5}})
